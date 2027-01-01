@@ -106,9 +106,15 @@
             </button>
           </div>
           <div class="header-actions">
+            <button id="btn-mic-quick" class="icon-btn" title="Toggle Mic Mute (Ctrl+Alt+M)">
+              <span id="hdr-mic-ico" class="svg-icon"></span>
+            </button>
             <button id="btn-vol-quick" class="icon-chip" title="Click: Mute | Scroll: Volume">
               <span id="hdr-vol-ico" class="svg-icon"></span>
               <span id="hdr-vol-txt">--%</span>
+            </button>
+            <button id="btn-audio-devices" class="icon-btn" title="Switch Audio Output Device">
+              <span class="svg-icon" data-ico="chevronDown"></span>
             </button>
             <button id="btn-autohide-top" class="icon-btn" title="Auto-Hide Top (Alt+H — Hide pill to top edge for clean screenshots)">
               <span class="svg-icon" data-ico="autohide"></span>
@@ -132,8 +138,13 @@
           <div class="alarm-ring-actions">
             <button id="btn-alarm-snooze" class="mini-btn subtle">Snooze</button>
             <button id="btn-alarm-dismiss" class="mini-btn danger">Stop</button>
+            <button id="btn-focus-break" class="mini-btn accent hidden">Start Break</button>
+            <button id="btn-focus-done" class="mini-btn subtle hidden">Done</button>
           </div>
         </div>
+
+        <!-- AUDIO OUTPUT DEVICE POPOVER -->
+        <div id="audio-device-popover" class="audio-device-popover hidden"></div>
 
         <!-- TAB 1: MUSIC & KARAOKE LYRICS -->
         <div class="tab-pane active" data-pane="music">
@@ -180,6 +191,7 @@
                 <button class="cal-filter-pill" data-cal-filter="Work"><span class="cat-dot" style="background:#16a765"></span>Work</button>
                 <button class="cal-filter-pill" data-cal-filter="Social"><span class="cat-dot" style="background:#fa573c"></span>Social</button>
                 <button class="cal-filter-pill" data-cal-filter="Personal"><span class="cat-dot" style="background:#cd74e6"></span>Personal</button>
+                <button class="cal-filter-pill" data-cal-filter="Birthday"><span class="cat-dot" style="background:#ec4899"></span>Birthday</button>
               </div>
               <div class="ev-row">
                 <button id="btn-refresh-cal" class="sync-circle-btn" title="Sync all calendars"><span class="svg-icon" data-ico="sync"></span></button>
@@ -196,6 +208,7 @@
                   <option value="Study">Study</option>
                   <option value="Social">Social</option>
                   <option value="Personal">Personal</option>
+                  <option value="Birthday">Birthday</option>
                 </select>
                 <input id="ev-time-in" type="time" style="max-width:86px;" />
                 <select id="ev-dur-in" class="mini-select" title="Duration">
@@ -212,31 +225,64 @@
           </div>
         </div>
 
-        <!-- TAB 3: DEDICATED ALARM -->
+        <!-- TAB 3: DEDICATED ALARM & FOCUS TIMER -->
         <div class="tab-pane" data-pane="alarm">
           <div class="alarm-full-pane">
-            <div class="alarm-form-card">
-              <div class="ev-row">
-                <input id="alarm-time-in" type="time" value="07:00" style="max-width:88px;" />
-                <input id="alarm-label-in" type="text" placeholder="Alarm label..." />
-                <select id="alarm-snooze-in" class="mini-select" title="Snooze duration">
-                  <option value="5" selected>5m</option>
-                  <option value="10">10m</option>
-                  <option value="15">15m</option>
-                </select>
-                <button id="alarm-save-btn" class="mini-btn accent">+ Alarm</button>
+            <div class="alarm-tab-head">
+              <div class="seg-group" id="alarm-subtab-group">
+                <button type="button" class="seg-btn active" data-alarm-subtab="alarm">Alarm</button>
+                <button type="button" class="seg-btn" data-alarm-subtab="timer">Timer</button>
               </div>
-              <div class="alarm-days-row" id="alarm-days-in">
-                <button type="button" class="alarm-day-btn" data-day="1">M</button>
-                <button type="button" class="alarm-day-btn" data-day="2">T</button>
-                <button type="button" class="alarm-day-btn" data-day="3">W</button>
-                <button type="button" class="alarm-day-btn" data-day="4">T</button>
-                <button type="button" class="alarm-day-btn" data-day="5">F</button>
-                <button type="button" class="alarm-day-btn" data-day="6">S</button>
-                <button type="button" class="alarm-day-btn" data-day="0">S</button>
-              </div>
+              <span id="focus-status-pill" class="source-pill hidden">Focus</span>
             </div>
-            <div id="alarm-list" class="alarm-list full-alarm-list"></div>
+
+            <div id="subpane-alarm" class="alarm-subpane">
+              <div class="alarm-form-card">
+                <div class="ev-row">
+                  <input id="alarm-time-in" type="time" value="07:00" style="max-width:88px;" />
+                  <input id="alarm-label-in" type="text" placeholder="Alarm label..." />
+                  <select id="alarm-snooze-in" class="mini-select" title="Snooze duration">
+                    <option value="5" selected>5m</option>
+                    <option value="10">10m</option>
+                    <option value="15">15m</option>
+                  </select>
+                  <button id="alarm-save-btn" class="mini-btn accent">+ Alarm</button>
+                </div>
+                <div class="alarm-days-row" id="alarm-days-in">
+                  <button type="button" class="alarm-day-btn" data-day="1">M</button>
+                  <button type="button" class="alarm-day-btn" data-day="2">T</button>
+                  <button type="button" class="alarm-day-btn" data-day="3">W</button>
+                  <button type="button" class="alarm-day-btn" data-day="4">T</button>
+                  <button type="button" class="alarm-day-btn" data-day="5">F</button>
+                  <button type="button" class="alarm-day-btn" data-day="6">S</button>
+                  <button type="button" class="alarm-day-btn" data-day="0">S</button>
+                </div>
+              </div>
+              <div id="alarm-list" class="alarm-list full-alarm-list"></div>
+            </div>
+
+            <div id="subpane-timer" class="focus-timer-pane hidden">
+              <div class="focus-hero-row">
+                <div id="focus-clock-display" class="focus-clock-display">25:00</div>
+                <div class="focus-controls">
+                  <button id="btn-focus-start" class="mini-btn accent">Start</button>
+                  <button id="btn-focus-reset" class="mini-btn subtle">Reset</button>
+                </div>
+              </div>
+              <div class="focus-presets-row">
+                <button type="button" class="cal-filter-pill" data-focus-preset="25" data-focus-mode="focus">25m Focus</button>
+                <button type="button" class="cal-filter-pill" data-focus-preset="50" data-focus-mode="focus">50m Deep</button>
+                <button type="button" class="cal-filter-pill" data-focus-preset="5" data-focus-mode="break">5m Break</button>
+                <div class="ev-row" style="margin-left:auto;">
+                  <input id="focus-custom-min" type="number" min="1" max="180" value="25" style="width:52px;" title="Custom minutes" />
+                  <button id="btn-focus-apply" class="mini-btn subtle">Set</button>
+                </div>
+              </div>
+              <label class="toggle-card focus-dnd-row">
+                <span>Mute Toast Notifications saat Fokus</span>
+                <input id="chk-focus-dnd" class="ios-switch" type="checkbox" checked />
+              </label>
+            </div>
           </div>
         </div>
 
@@ -297,6 +343,13 @@
             <div id="shelf-empty" class="empty-state compact">
               <div>Drop files, images, or notes here (drag out anytime or right-click to reveal)</div>
             </div>
+          </div>
+          <div class="clip-history-box">
+            <div class="clip-history-head">
+              <span class="clip-history-title">Clipboard History</span>
+              <button id="btn-clip-clear" class="mini-btn subtle">Clear</button>
+            </div>
+            <div id="clip-history-list" class="clip-history-list"></div>
           </div>
         </div>
 
@@ -398,9 +451,10 @@
                   <button id="btn-connect-gcal" class="mini-btn subtle" title="Open Google Calendar iCal settings & auto-detect copied URL">Get Link</button>
                 </div>
                 <div class="ev-row">
-                  <input id="set-ics" type="text" placeholder="Paste secret iCal (.ics) URL..." />
-                  <button id="btn-save-ics" class="mini-btn accent">Save</button>
+                  <input id="set-ics-in" type="text" placeholder="Paste secret/public iCal (.ics) URL..." />
+                  <button id="btn-add-ics" class="mini-btn accent">+ Add</button>
                 </div>
+                <div id="ics-links-list" class="ics-links-list"></div>
               </div>
             </div>
 

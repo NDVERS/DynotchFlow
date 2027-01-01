@@ -44,9 +44,41 @@ public interface NFIMMDevice {
     [PreserveSig] int GetState(out int pdwState);
 }
 
+[Guid("0BD7A1BE-7A1A-44DB-8397-CC539238726A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface NFIMMDeviceCollection {
+    [PreserveSig] int GetCount(out uint pcDevices);
+    [PreserveSig] int Item(uint nDevice, out NFIMMDevice ppDevice);
+}
+
+[Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface NFIPropertyStore {
+    [PreserveSig] int GetCount(out uint cProps);
+    [PreserveSig] int GetAt(uint iProp, out Program.PROPERTYKEY pkey);
+    [PreserveSig] int GetValue(ref Program.PROPERTYKEY key, out Program.PROPVARIANT pv);
+}
+
+[Guid("f8679f50-850a-41cf-9c72-430f290290c8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface NFIPolicyConfig {
+    [PreserveSig] int GetMixFormat(string pwstrDeviceId, out IntPtr ppFormat);
+    [PreserveSig] int GetDeviceFormat(string pwstrDeviceId, int bDefault, out IntPtr ppFormat);
+    [PreserveSig] int ResetDeviceFormat(string pwstrDeviceId);
+    [PreserveSig] int SetDeviceFormat(string pwstrDeviceId, IntPtr pEndpointFormat, IntPtr MixFormat);
+    [PreserveSig] int GetProcessingPeriod(string pwstrDeviceId, int bDefault, out long pmftDefaultPeriod, out long pmftMinimumPeriod);
+    [PreserveSig] int SetProcessingPeriod(string pwstrDeviceId, long pmftPeriod);
+    [PreserveSig] int GetShareMode(string pwstrDeviceId, out IntPtr pMode);
+    [PreserveSig] int SetShareMode(string pwstrDeviceId, IntPtr mode);
+    [PreserveSig] int GetPropertyValue(string pwstrDeviceId, int bFxStore, ref Program.PROPERTYKEY key, out Program.PROPVARIANT pv);
+    [PreserveSig] int SetPropertyValue(string pwstrDeviceId, int bFxStore, ref Program.PROPERTYKEY key, ref Program.PROPVARIANT pv);
+    [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string wszDeviceId, int eRole);
+    [PreserveSig] int SetEndpointVisibility([MarshalAs(UnmanagedType.LPWStr)] string wszDeviceId, int bVisible);
+}
+
+[ComImport, Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9")]
+public class NFPolicyConfigClient {}
+
 [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 public interface NFIMMDeviceEnumerator {
-    [PreserveSig] int EnumAudioEndpoints(int dataFlow, int dwStateMask, out IntPtr ppDevices);
+    [PreserveSig] int EnumAudioEndpoints(int dataFlow, int dwStateMask, out NFIMMDeviceCollection ppDevices);
     [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out NFIMMDevice ppEndpoint);
 }
 
@@ -64,6 +96,94 @@ public static class Program {
         public RECT rcWork;
         public uint dwFlags;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PROPERTYKEY {
+        public Guid fmtid;
+        public uint pid;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    public struct PROPVARIANT {
+        [FieldOffset(0)] public ushort vt;
+        [FieldOffset(8)] public IntPtr pwszVal;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT { public int X, Y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MSG {
+        public IntPtr hwnd;
+        public uint message;
+        public IntPtr wParam;
+        public IntPtr lParam;
+        public uint time;
+        public POINT pt;
+    }
+
+    public delegate IntPtr WndProcDelegate(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct WNDCLASSEX {
+        public int cbSize;
+        public uint style;
+        public WndProcDelegate lpfnWndProc;
+        public int cbClsExtra;
+        public int cbWndExtra;
+        public IntPtr hInstance;
+        public IntPtr hIcon;
+        public IntPtr hCursor;
+        public IntPtr hbrBackground;
+        public string lpszMenuName;
+        public string lpszClassName;
+        public IntPtr hIconSm;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern ushort RegisterClassEx(ref WNDCLASSEX lpwcx);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr CreateWindowEx(uint dwExStyle, string lpClassName, string lpWindowName, uint dwStyle, int x, int y, int nWidth, int nHeight, IntPtr hWndParent, IntPtr hMenu, IntPtr hInstance, IntPtr lpParam);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr DefWindowProc(IntPtr hWnd, uint uMsg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    public static extern bool AddClipboardFormatListener(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    public static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    public static extern int GetMessage(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
+
+    [DllImport("user32.dll")]
+    public static extern bool TranslateMessage(ref MSG lpMsg);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr DispatchMessage(ref MSG lpMsg);
+
+    [DllImport("user32.dll")]
+    public static extern bool OpenClipboard(IntPtr hWndNewOwner);
+
+    [DllImport("user32.dll")]
+    public static extern bool CloseClipboard();
+
+    [DllImport("user32.dll")]
+    public static extern bool IsClipboardFormatAvailable(uint format);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetClipboardData(uint uFormat);
+
+    [DllImport("kernel32.dll")]
+    public static extern IntPtr GlobalLock(IntPtr hMem);
+
+    [DllImport("kernel32.dll")]
+    public static extern bool GlobalUnlock(IntPtr hMem);
+
+    [DllImport("ole32.dll")]
+    public static extern int PropVariantClear(ref PROPVARIANT pvar);
 
     [DllImport("user32.dll")]
     public static extern bool SetProcessDPIAware();
@@ -341,6 +461,8 @@ public static class Program {
     private static NFIMMDeviceEnumerator cachedEnum = null;
     private static NFIAudioEndpointVolume cachedEp = null;
     private static string cachedDevId = "";
+    private static NFIAudioEndpointVolume cachedMicEp = null;
+    private static string cachedMicDevId = "";
     private static IntPtr notchHwnd = IntPtr.Zero;
 
     private static void EnablePerMonitorDpi() {
@@ -465,6 +587,102 @@ public static class Program {
                 return;
             } catch {
                 ResetEndpoint(true);
+            }
+        }
+    }
+
+    private static void ResetMicEndpoint() {
+        if (cachedMicEp != null) {
+            try { Marshal.ReleaseComObject(cachedMicEp); } catch {}
+            cachedMicEp = null;
+        }
+        cachedMicDevId = "";
+    }
+
+    private static NFIAudioEndpointVolume GetMicEndpoint(bool verifyDevice) {
+        if (cachedMicEp != null && !verifyDevice) return cachedMicEp;
+        NFIMMDevice dev = null;
+        try {
+            if (cachedEnum == null) {
+                cachedEnum = (NFIMMDeviceEnumerator)(new NFMMDeviceEnumerator());
+            }
+            int hr = cachedEnum.GetDefaultAudioEndpoint(1, 2, out dev); // eCapture + eCommunications
+            if (hr < 0 || dev == null) {
+                hr = cachedEnum.GetDefaultAudioEndpoint(1, 0, out dev); // fallback eConsole
+            }
+            if (hr < 0 || dev == null) {
+                ResetMicEndpoint();
+                return null;
+            }
+            string devId = null;
+            int devState = 0;
+            dev.GetId(out devId);
+            dev.GetState(out devState);
+            if (cachedMicEp != null && !string.IsNullOrEmpty(devId) && devId == cachedMicDevId && devState == 1) {
+                return cachedMicEp;
+            }
+            ResetMicEndpoint();
+            object epObj;
+            Guid iid = typeof(NFIAudioEndpointVolume).GUID;
+            hr = dev.Activate(ref iid, 23, IntPtr.Zero, out epObj);
+            if (hr < 0 || epObj == null) return null;
+            cachedMicEp = epObj as NFIAudioEndpointVolume;
+            cachedMicDevId = devId ?? "";
+            return cachedMicEp;
+        } catch {
+            ResetMicEndpoint();
+            return null;
+        } finally {
+            if (dev != null) { try { Marshal.ReleaseComObject(dev); } catch {} }
+        }
+    }
+
+    public static void GetMicMute(out bool available, out bool mute, bool verifyDevice) {
+        available = false;
+        mute = false;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                var ep = GetMicEndpoint(verifyDevice || attempt > 0);
+                if (ep == null) return;
+                bool m;
+                int hr = ep.GetMute(out m);
+                if (hr < 0) {
+                    ResetMicEndpoint();
+                    continue;
+                }
+                available = true;
+                mute = m;
+                return;
+            } catch {
+                ResetMicEndpoint();
+            }
+        }
+    }
+
+    public static void ToggleMicMute(out bool available, out bool mute) {
+        available = false;
+        mute = false;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                var ep = GetMicEndpoint(true);
+                if (ep == null) return;
+                bool m;
+                int hr = ep.GetMute(out m);
+                if (hr < 0) {
+                    ResetMicEndpoint();
+                    continue;
+                }
+                Guid ctx = Guid.Empty;
+                hr = ep.SetMute(!m, ref ctx);
+                if (hr < 0) {
+                    ResetMicEndpoint();
+                    continue;
+                }
+                available = true;
+                mute = !m;
+                return;
+            } catch {
+                ResetMicEndpoint();
             }
         }
     }
@@ -654,6 +872,157 @@ public static class Program {
         return sb.ToString();
     }
 
+    private static readonly object consoleLock = new object();
+    private static string lastClipboardText = "";
+    private static WndProcDelegate clipWndProcRef = null;
+
+    private static void EmitJsonLine(string line) {
+        lock (consoleLock) {
+            Console.Out.WriteLine(line);
+            Console.Out.Flush();
+        }
+    }
+
+    private static void StartClipboardListener() {
+        Thread t = new Thread(() => {
+            try {
+                clipWndProcRef = (hWnd, msg, wParam, lParam) => {
+                    if (msg == 0x031D) { // WM_CLIPBOARDUPDATE
+                        try {
+                            if (IsClipboardFormatAvailable(13) && OpenClipboard(hWnd)) {
+                                try {
+                                    IntPtr hData = GetClipboardData(13);
+                                    if (hData != IntPtr.Zero) {
+                                        IntPtr ptr = GlobalLock(hData);
+                                        if (ptr != IntPtr.Zero) {
+                                            try {
+                                                string txt = Marshal.PtrToStringUni(ptr) ?? "";
+                                                string trimmed = txt.Trim();
+                                                if (!string.IsNullOrEmpty(trimmed) && txt.Length <= 4096 && txt != lastClipboardText) {
+                                                    lastClipboardText = txt;
+                                                    EmitJsonLine("{\"type\":\"clipboard\",\"text\":\"" + JsonEsc(txt) + "\"}");
+                                                }
+                                            } finally {
+                                                GlobalUnlock(hData);
+                                            }
+                                        }
+                                    }
+                                } finally {
+                                    CloseClipboard();
+                                }
+                            }
+                        } catch {}
+                        return IntPtr.Zero;
+                    }
+                    return DefWindowProc(hWnd, msg, wParam, lParam);
+                };
+
+                WNDCLASSEX wc = new WNDCLASSEX();
+                wc.cbSize = Marshal.SizeOf(typeof(WNDCLASSEX));
+                wc.lpfnWndProc = clipWndProcRef;
+                wc.lpszClassName = "DynotchFlowClipMsg_" + Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture);
+                RegisterClassEx(ref wc);
+
+                IntPtr msgHwnd = CreateWindowEx(0, wc.lpszClassName, "", 0, 0, 0, 0, 0, new IntPtr(-3), IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+                if (msgHwnd == IntPtr.Zero) return;
+                if (!AddClipboardFormatListener(msgHwnd)) return;
+
+                MSG m;
+                while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) {
+                    TranslateMessage(ref m);
+                    DispatchMessage(ref m);
+                }
+                RemoveClipboardFormatListener(msgHwnd);
+            } catch {}
+        });
+        t.IsBackground = true;
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+    }
+
+    private static string ReadDeviceFriendlyName(NFIMMDevice dev) {
+        IntPtr propPtr = IntPtr.Zero;
+        try {
+            if (dev.OpenPropertyStore(0, out propPtr) < 0 || propPtr == IntPtr.Zero) return "";
+            var store = (NFIPropertyStore)Marshal.GetObjectForIUnknown(propPtr);
+            var key = new PROPERTYKEY { fmtid = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), pid = 14 };
+            PROPVARIANT pv;
+            if (store.GetValue(ref key, out pv) >= 0) {
+                try {
+                    if (pv.vt == 31 && pv.pwszVal != IntPtr.Zero) {
+                        return Marshal.PtrToStringUni(pv.pwszVal) ?? "";
+                    }
+                } finally {
+                    PropVariantClear(ref pv);
+                }
+            }
+            Marshal.ReleaseComObject(store);
+        } catch {}
+        finally {
+            if (propPtr != IntPtr.Zero) { try { Marshal.Release(propPtr); } catch {} }
+        }
+        return "";
+    }
+
+    private static void EmitAudioOutputDevices() {
+        var sb = new StringBuilder();
+        sb.Append("{\"type\":\"audio-devices\",\"devices\":[");
+        NFIMMDeviceCollection col = null;
+        NFIMMDevice defDev = null;
+        try {
+            if (cachedEnum == null) cachedEnum = (NFIMMDeviceEnumerator)(new NFMMDeviceEnumerator());
+            string defId = "";
+            if (cachedEnum.GetDefaultAudioEndpoint(0, 1, out defDev) >= 0 && defDev != null) {
+                defDev.GetId(out defId);
+            }
+            if (cachedEnum.EnumAudioEndpoints(0, 1, out col) >= 0 && col != null) { // eRender, DEVICE_STATE_ACTIVE
+                uint count = 0;
+                col.GetCount(out count);
+                bool first = true;
+                for (uint i = 0; i < count; i++) {
+                    NFIMMDevice dev = null;
+                    try {
+                        if (col.Item(i, out dev) < 0 || dev == null) continue;
+                        string id = "";
+                        dev.GetId(out id);
+                        string name = ReadDeviceFriendlyName(dev);
+                        if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(name)) continue;
+                        if (!first) sb.Append(',');
+                        first = false;
+                        sb.Append("{\"id\":\"").Append(JsonEsc(id)).Append("\",\"name\":\"")
+                          .Append(JsonEsc(name)).Append("\",\"isDefault\":")
+                          .Append(string.Equals(id, defId, StringComparison.OrdinalIgnoreCase) ? "true" : "false")
+                          .Append('}');
+                    } finally {
+                        if (dev != null) { try { Marshal.ReleaseComObject(dev); } catch {} }
+                    }
+                }
+            }
+        } catch {}
+        finally {
+            if (defDev != null) { try { Marshal.ReleaseComObject(defDev); } catch {} }
+            if (col != null) { try { Marshal.ReleaseComObject(col); } catch {} }
+        }
+        sb.Append("]}");
+        EmitJsonLine(sb.ToString());
+    }
+
+    private static void SetDefaultAudioOutput(string devId) {
+        if (string.IsNullOrEmpty(devId)) return;
+        NFIPolicyConfig cfg = null;
+        try {
+            cfg = (NFIPolicyConfig)(new NFPolicyConfigClient());
+            cfg.SetDefaultEndpoint(devId, 0); // eConsole
+            cfg.SetDefaultEndpoint(devId, 1); // eMultimedia
+            cfg.SetDefaultEndpoint(devId, 2); // eCommunications
+            ResetEndpoint(false);
+        } catch {}
+        finally {
+            if (cfg != null) { try { Marshal.ReleaseComObject(cfg); } catch {} }
+        }
+        EmitAudioOutputDevices();
+    }
+
     public static void Main(string[] args) {
         EnablePerMonitorDpi();
         Console.OutputEncoding = Encoding.UTF8;
@@ -708,7 +1077,17 @@ public static class Program {
         int thumbRetryTicks = 0;
 
         InitNotifWatcher();
+        StartClipboardListener();
         TrimMemoryFootprint();
+
+        bool initMicAvail; bool initMicMute;
+        GetMicMute(out initMicAvail, out initMicMute, true);
+        Console.Out.WriteLine(string.Format(
+            CultureInfo.InvariantCulture,
+            "{{\"type\":\"mic\",\"available\":{0},\"muted\":{1},\"initial\":true}}",
+            initMicAvail ? "true" : "false", initMicMute ? "true" : "false"
+        ));
+        Console.Out.Flush();
 
         while (true) {
             wakeEvent.Reset();
@@ -757,6 +1136,28 @@ public static class Program {
                         }
                         ToggleMute();
                         volActionRan = true;
+                    } else if (cmdLine == "mic:toggle") {
+                        bool micAvail; bool micMute;
+                        ToggleMicMute(out micAvail, out micMute);
+                        Console.Out.WriteLine(string.Format(
+                            CultureInfo.InvariantCulture,
+                            "{{\"type\":\"mic\",\"available\":{0},\"muted\":{1},\"initial\":false}}",
+                            micAvail ? "true" : "false", micMute ? "true" : "false"
+                        ));
+                        Console.Out.Flush();
+                    } else if (cmdLine == "mic:status") {
+                        bool micAvail; bool micMute;
+                        GetMicMute(out micAvail, out micMute, true);
+                        Console.Out.WriteLine(string.Format(
+                            CultureInfo.InvariantCulture,
+                            "{{\"type\":\"mic\",\"available\":{0},\"muted\":{1},\"initial\":true}}",
+                            micAvail ? "true" : "false", micMute ? "true" : "false"
+                        ));
+                        Console.Out.Flush();
+                    } else if (cmdLine == "audio:list") {
+                        EmitAudioOutputDevices();
+                    } else if (cmdLine.StartsWith("audio:set:")) {
+                        SetDefaultAudioOutput(cmdLine.Substring(10));
                     } else if (cmdLine.StartsWith("win:init:")) {
                         long hwnd = long.Parse(cmdLine.Substring(9), CultureInfo.InvariantCulture);
                         MakeFramelessClean(hwnd);

@@ -97,8 +97,27 @@ app.commandLine.appendSwitch('gpu-program-cache-size-kb', '512');
 const APP_DATA_DIR = path.join(app.getPath('appData'), 'NotchFlow');
 const CONFIG_PATH  = path.join(APP_DATA_DIR, 'config.json');
 const SHELF_PATH   = path.join(APP_DATA_DIR, 'shelf.json');
+const CLIPBOARD_PATH = path.join(APP_DATA_DIR, 'clipboard-history.json');
 const EXT_CACHE_PATH = path.join(APP_DATA_DIR, 'external-cache.json');
 const LYRICS_CACHE = path.join(APP_DATA_DIR, 'lyrics-cache');
+const APP_LOG_PATH = path.join(APP_DATA_DIR, 'app.log');
+
+function appendAppLog(scope, errOrMsg) {
+  try {
+    fs.mkdirSync(APP_DATA_DIR, { recursive: true });
+    if (fs.existsSync(APP_LOG_PATH)) {
+      const st = fs.statSync(APP_LOG_PATH);
+      if (st.size > 102400) {
+        const oldPath = APP_LOG_PATH + '.old';
+        try { fs.unlinkSync(oldPath); } catch {}
+        try { fs.renameSync(APP_LOG_PATH, oldPath); } catch {}
+      }
+    }
+    const msg = errOrMsg instanceof Error ? (errOrMsg.stack || errOrMsg.message) : String(errOrMsg || '');
+    const line = `[${new Date().toISOString()}] [${scope}] ${msg.replace(/\r?\n/g, ' | ')}\n`;
+    fs.appendFileSync(APP_LOG_PATH, line, 'utf8');
+  } catch {}
+}
 
 const WIN_W = 556;
 const WIN_H = 380;
@@ -152,11 +171,28 @@ const DEFAULT_CONFIG = {
 
 let config = { ...DEFAULT_CONFIG };
 let shelf = [];
+let clipboardHistory = [];
 let win = null;
 let tray = null;
 let trayIconImg = null;
 let bridgeProc = null;
 let bridgeRestartTimer = null;
+let cursorPollTimer = null;
+const trackedTimers = new Set();
+const trackedIntervals = new Set();
+function trackTimeout(fn, ms) {
+  const id = setTimeout(() => {
+    trackedTimers.delete(id);
+    fn();
+  }, ms);
+  trackedTimers.add(id);
+  return id;
+}
+function trackInterval(fn, ms) {
+  const id = setInterval(fn, ms);
+  trackedIntervals.add(id);
+  return id;
+}
 let httpServer = null;
 let isQuitting = false;
 let isExpanded = false;
@@ -165,6 +201,9 @@ let lastTrackKey = '';
 let lastLyricsResult = null;
 let lastMediaMsg = null;
 let lastVolumeMsg = null;
+let lastMicMsg = { available: false, muted: false, initial: true };
+const webhookTasks = new Map();
+const webhookCleanupTimers = new Map();
 let updateState = { status: 'idle', currentVersion: APP_VERSION, latestVersion: APP_VERSION, downloadUrl: '', expectedSha256: '', releaseUrl: 'https://github.com/NDVERS/DynotchFlow/releases/latest', progress: 0, error: '' };
 let isDownloadingUpdate = false;
 let failedUpdateTag = '';
@@ -234,6 +273,8 @@ function loadState() {
   if (!Array.isArray(config.alarms)) config.alarms = [];
   shelf = loadJson(SHELF_PATH, []);
   if (!Array.isArray(shelf)) shelf = [];
+  clipboardHistory = loadJson(CLIPBOARD_PATH, []);
+  if (!Array.isArray(clipboardHistory)) clipboardHistory = [];
   const cachedExt = loadJson(EXT_CACHE_PATH, null);
   if (cachedExt && typeof cachedExt === 'object') {
     externalState = { ...externalState, ...cachedExt };
@@ -448,6 +489,65 @@ const snoozedAlarms = new Map();
 let activeAlarm = null;
 let isAlarmRinging = false;
 
+let focusFinishTimer = null;
+let focusState = {
+  running: false,
+  endMs: 0,
+  remainingMs: 25 * 60 * 1000,
+  durationMs: 25 * 60 * 1000,
+  mode: 'focus',
+  muteNotif: true,
+  completed: false
+};
+
+function emitFocusState() {
+  sendToRenderer('bridge:focus-update', { ...focusState });
+}
+
+function forceExpandNotchForAlert() {
+  if (!win || win.isDestroyed()) return;
+  isHiddenManual = false;
+  isExpanded = true;
+  revealHoldUntil = Date.now() + 24 * 60 * 60 * 1000;
+  win.setOpacity(1);
+  win.showInactive();
+  win.setAlwaysOnTop(true, 'screen-saver');
+  setMouseIgnore(false);
+  applyNotchShape({
+    x: Math.round((WIN_W - 524) / 2),
+    y: 0,
+    width: 524,
+    height: 266,
+    radius: 24,
+    wing: 12
+  });
+  sendBridgeCommand('win:expanded:1');
+}
+
+function onFocusComplete() {
+  clearTimeout(focusFinishTimer);
+  focusFinishTimer = null;
+  if (!focusState.running) return;
+  focusState.running = false;
+  focusState.endMs = 0;
+  focusState.remainingMs = 0;
+  focusState.completed = true;
+  isAlarmRinging = true;
+  forceExpandNotchForAlert();
+  emitFocusState();
+  sendToRenderer('bridge:focus-complete', { mode: focusState.mode });
+  try {
+    if (Notification.isSupported()) {
+      const notif = new Notification({
+        title: 'DynotchFlow Focus',
+        body: focusState.mode === 'break' ? 'Break finished — ready to focus!' : 'Focus session complete!',
+        silent: true
+      });
+      notif.show();
+    }
+  } catch {}
+}
+
 function triggerAlarm(alarm) {
   if (!alarm) return;
   activeAlarm = {
@@ -457,24 +557,7 @@ function triggerAlarm(alarm) {
     snoozeMin: Math.max(1, Math.min(60, Number(alarm.snoozeMin || 5)))
   };
   isAlarmRinging = true;
-  if (win && !win.isDestroyed()) {
-    isHiddenManual = false;
-    isExpanded = true;
-    revealHoldUntil = Date.now() + 24 * 60 * 60 * 1000;
-    win.setOpacity(1);
-    win.showInactive();
-    win.setAlwaysOnTop(true, 'screen-saver');
-    setMouseIgnore(false);
-    applyNotchShape({
-      x: Math.round((WIN_W - 524) / 2),
-      y: 0,
-      width: 524,
-      height: 266,
-      radius: 24,
-      wing: 12
-    });
-    sendBridgeCommand('win:expanded:1');
-  }
+  forceExpandNotchForAlert();
   sendToRenderer('bridge:alarm-trigger', activeAlarm);
   try {
     if (Notification.isSupported()) {
@@ -494,6 +577,10 @@ function checkAlarms() {
   const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const day = now.getDay();
   const todayKey = getTodayDateKey();
+
+  if (focusState.running && focusState.endMs > 0 && nowMs >= focusState.endMs) {
+    onFocusComplete();
+  }
 
   for (const [id, entry] of snoozedAlarms.entries()) {
     if (nowMs >= entry.triggerMs) {
@@ -689,10 +776,26 @@ function startMediaVolumeBridge() {
         if (msg.type === 'volume') {
           lastVolumeMsg = msg;
           sendToRenderer('bridge:volume', msg);
+        } else if (msg.type === 'mic') {
+          lastMicMsg = msg;
+          sendToRenderer('bridge:mic', msg);
+        } else if (msg.type === 'clipboard') {
+          const txt = String(msg.text || '');
+          const trimmed = txt.trim();
+          if (trimmed && txt.length <= 4096) {
+            clipboardHistory = [
+              { id: `clip_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, text: txt, createdAt: Date.now() },
+              ...clipboardHistory.filter(x => x.text !== txt)
+            ].slice(0, 18);
+            try { saveJson(CLIPBOARD_PATH, clipboardHistory); } catch (e) { appendAppLog('clipboard:save', e); }
+            sendToRenderer('bridge:clipboard-history', clipboardHistory);
+          }
+        } else if (msg.type === 'audio-devices') {
+          sendToRenderer('bridge:audio-devices', Array.isArray(msg.devices) ? msg.devices : []);
         } else if (msg.type === 'media') {
           handleMediaMessage(msg);
         } else if (msg.type === 'notif') {
-          if (config.showNotifications !== false) {
+          if (config.showNotifications !== false && !(focusState.running && focusState.muteNotif)) {
             if (win && !win.isDestroyed() && !isHiddenManual && win.getOpacity() !== 1) {
               win.setOpacity(1);
             }
@@ -704,8 +807,11 @@ function startMediaVolumeBridge() {
     }
   });
 
-  bridgeProc.on('error', () => {});
-  bridgeProc.on('exit', () => {
+  bridgeProc.on('error', (err) => {
+    appendAppLog('bridge:error', err);
+  });
+  bridgeProc.on('exit', (code) => {
+    if (!isQuitting && code !== 0) appendAppLog('bridge:exit', `exited with code ${code}`);
     bridgeProc = null;
     if (!isQuitting) {
       bridgeRestartTimer = setTimeout(startMediaVolumeBridge, 2000);
@@ -748,12 +854,67 @@ function startWebhookServer() {
         if (aborted) return;
         try {
           const data = JSON.parse(body || '{}');
-          sendToRenderer('bridge:toast', {
-            title: String(data.title || 'Webhook Info'),
-            body: String(data.body || ''),
-            accent: String(data.accent || '#4cc9f0'),
-            duration: Math.min(12000, Math.max(1500, Number(data.duration || 4500)))
-          });
+          const hasProgress = data.progress !== undefined && data.progress !== null && !Number.isNaN(Number(data.progress));
+          if (data.persistent || hasProgress || data.id) {
+            const taskId = String(data.id || 'default').slice(0, 64);
+            const prog = hasProgress ? Math.max(0, Math.min(100, Math.round(Number(data.progress)))) : null;
+            const entry = {
+              id: taskId,
+              title: String(data.title || 'Task').slice(0, 80),
+              text: String(data.text || data.body || '').slice(0, 120),
+              progress: prog,
+              persistent: Boolean(data.persistent),
+              updatedAt: Date.now()
+            };
+            webhookTasks.set(taskId, entry);
+            clearTimeout(webhookCleanupTimers.get(taskId));
+            webhookCleanupTimers.delete(taskId);
+            sendToRenderer('bridge:webhook-tasks', Array.from(webhookTasks.values()));
+            if (prog !== null && prog >= 100) {
+              webhookCleanupTimers.set(taskId, setTimeout(() => {
+                webhookCleanupTimers.delete(taskId);
+                webhookTasks.delete(taskId);
+                sendToRenderer('bridge:webhook-tasks', Array.from(webhookTasks.values()));
+              }, 2500));
+            }
+            res.end(JSON.stringify({ ok: true, task: entry }));
+            return;
+          }
+          if (!(focusState.running && focusState.muteNotif)) {
+            sendToRenderer('bridge:toast', {
+              title: String(data.title || 'Webhook Info'),
+              body: String(data.body || ''),
+              accent: String(data.accent || '#4cc9f0'),
+              duration: Math.min(12000, Math.max(1500, Number(data.duration || 4500)))
+            });
+          }
+          res.end(JSON.stringify({ ok: true }));
+        } catch (e) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ ok: false, error: e.message }));
+        }
+      });
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/clear') {
+      let body = '';
+      req.on('data', (c) => {
+        if (body.length < 16384) body += c;
+      });
+      req.on('end', () => {
+        try {
+          const data = body ? JSON.parse(body) : {};
+          if (data && data.id) {
+            const taskId = String(data.id).slice(0, 64);
+            clearTimeout(webhookCleanupTimers.get(taskId));
+            webhookCleanupTimers.delete(taskId);
+            webhookTasks.delete(taskId);
+          } else {
+            for (const t of webhookCleanupTimers.values()) clearTimeout(t);
+            webhookCleanupTimers.clear();
+            webhookTasks.clear();
+          }
+          sendToRenderer('bridge:webhook-tasks', Array.from(webhookTasks.values()));
           res.end(JSON.stringify({ ok: true }));
         } catch (e) {
           res.statusCode = 400;
@@ -766,7 +927,9 @@ function startWebhookServer() {
     res.end(JSON.stringify({ ok: false }));
   });
 
-  httpServer.on('error', () => {});
+  httpServer.on('error', (err) => {
+    appendAppLog('webhook:error', err);
+  });
   httpServer.listen(WEBHOOK_PORT, '127.0.0.1');
 }
 
@@ -889,7 +1052,6 @@ function createWindow() {
   screen.on('display-metrics-changed', () => {
     try { cachedBounds = screen.getPrimaryDisplay().bounds; } catch {}
   });
-  let cursorPollTimer = null;
   function scheduleCursorPoll() {
     if (isQuitting) return;
     let nextDelay = 200;
@@ -988,7 +1150,7 @@ function createWindow() {
   cursorPollTimer = setTimeout(scheduleCursorPoll, 60);
 
   // Periodic ensure always-on-top over Windows shell/taskbar
-  setInterval(() => {
+  trackInterval(() => {
     if (win && !win.isDestroyed() && !isHiddenManual) {
       win.setAlwaysOnTop(true, 'screen-saver');
     }
@@ -1141,6 +1303,7 @@ async function checkForUpdates(manual = false) {
       }
     }
   } catch (err) {
+    appendAppLog('updater:check', err);
     emitUpdateState({ status: 'error', error: String(err?.message || 'Check failed') });
     if (manual) {
       sendToRenderer('bridge:toast', {
@@ -1179,6 +1342,7 @@ async function downloadAndInstallUpdate(silentAuto = false) {
     setTimeout(() => app.quit(), 450);
     return { ok: true, launching: true };
   } catch (err) {
+    appendAppLog('updater:download', err);
     isDownloadingUpdate = false;
     failedUpdateTag = String(updateState.latestVersion || '');
     emitUpdateState({ status: 'available', progress: 0, error: String(err?.message || 'Download failed') });
@@ -1350,7 +1514,118 @@ function setupIpc() {
   });
 
   ipcMain.handle('notch:get-state', async () => {
-    return { config, shelf, external: externalState, lyrics: lastLyricsResult, media: lastMediaMsg, volume: lastVolumeMsg, update: updateState };
+    return {
+      config,
+      shelf,
+      clipboardHistory,
+      external: externalState,
+      lyrics: lastLyricsResult,
+      media: lastMediaMsg,
+      volume: lastVolumeMsg,
+      mic: lastMicMsg,
+      focus: focusState,
+      webhookTasks: Array.from(webhookTasks.values()),
+      update: updateState
+    };
+  });
+
+  ipcMain.on('notch:mic-toggle', () => {
+    sendBridgeCommand('mic:toggle');
+  });
+
+  ipcMain.on('notch:audio-list', () => {
+    sendBridgeCommand('audio:list');
+  });
+
+  ipcMain.on('notch:audio-set', (_e, devId) => {
+    if (devId) sendBridgeCommand(`audio:set:${String(devId)}`);
+  });
+
+  ipcMain.handle('notch:clipboard-remove', async (_e, id) => {
+    clipboardHistory = clipboardHistory.filter(x => x.id !== id);
+    saveJson(CLIPBOARD_PATH, clipboardHistory);
+    sendToRenderer('bridge:clipboard-history', clipboardHistory);
+    return clipboardHistory;
+  });
+
+  ipcMain.handle('notch:clipboard-clear', async () => {
+    clipboardHistory = [];
+    saveJson(CLIPBOARD_PATH, clipboardHistory);
+    sendToRenderer('bridge:clipboard-history', clipboardHistory);
+    return clipboardHistory;
+  });
+
+  ipcMain.handle('notch:focus-start', async (_e, payload) => {
+    const mins = payload && payload.minutes !== undefined ? Math.max(1, Math.min(180, Number(payload.minutes))) : null;
+    const mode = payload?.mode === 'break' ? 'break' : (payload?.mode === 'focus' ? 'focus' : focusState.mode);
+    const muteNotif = payload?.muteNotif !== undefined ? Boolean(payload.muteNotif) : focusState.muteNotif;
+    const remMs = mins !== null
+      ? mins * 60000
+      : (focusState.remainingMs > 1000 ? focusState.remainingMs : focusState.durationMs);
+    focusState = {
+      running: true,
+      endMs: Date.now() + remMs,
+      remainingMs: remMs,
+      durationMs: mins !== null ? remMs : focusState.durationMs,
+      mode,
+      muteNotif,
+      completed: false
+    };
+    clearTimeout(focusFinishTimer);
+    focusFinishTimer = setTimeout(onFocusComplete, remMs);
+    emitFocusState();
+    return focusState;
+  });
+
+  ipcMain.handle('notch:focus-pause', async () => {
+    clearTimeout(focusFinishTimer);
+    focusFinishTimer = null;
+    if (focusState.running) {
+      focusState.remainingMs = Math.max(0, focusState.endMs - Date.now());
+      focusState.running = false;
+      focusState.endMs = 0;
+    }
+    emitFocusState();
+    return focusState;
+  });
+
+  ipcMain.handle('notch:focus-reset', async (_e, payload) => {
+    clearTimeout(focusFinishTimer);
+    focusFinishTimer = null;
+    if (!activeAlarm) {
+      isAlarmRinging = false;
+      revealHoldUntil = 0;
+    }
+    const mins = Math.max(1, Math.min(180, Number(payload?.minutes || 25)));
+    const mode = payload?.mode === 'break' ? 'break' : 'focus';
+    const muteNotif = payload?.muteNotif !== undefined ? Boolean(payload.muteNotif) : focusState.muteNotif;
+    focusState = {
+      running: false,
+      endMs: 0,
+      remainingMs: mins * 60000,
+      durationMs: mins * 60000,
+      mode,
+      muteNotif,
+      completed: false
+    };
+    emitFocusState();
+    return focusState;
+  });
+
+  ipcMain.handle('notch:focus-mute', async (_e, muteNotif) => {
+    focusState.muteNotif = Boolean(muteNotif);
+    emitFocusState();
+    return focusState;
+  });
+
+  ipcMain.handle('notch:focus-done', async () => {
+    focusState.completed = false;
+    if (!activeAlarm) {
+      isAlarmRinging = false;
+      revealHoldUntil = 0;
+    }
+    emitFocusState();
+    return focusState;
   });
 
   ipcMain.handle('notch:check-update', async () => {
@@ -1567,7 +1842,8 @@ function setupIpc() {
       Profesional: '#16a765',
       Social: '#fa573c',
       Sosial: '#fa573c',
-      Personal: '#cd74e6'
+      Personal: '#cd74e6',
+      Birthday: '#ec4899'
     };
     const item = {
       id: `local_${Date.now()}`,
@@ -1697,36 +1973,43 @@ app.whenReady().then(() => {
   globalShortcut.register('CommandOrControl+Alt+N', toggleVisibility);
   globalShortcut.register('CommandOrControl+Alt+H', toggleAutoHideTop);
   globalShortcut.register('Alt+H', toggleAutoHideTop);
+  globalShortcut.register('CommandOrControl+Alt+M', () => sendBridgeCommand('mic:toggle'));
   screen.on('display-metrics-changed', positionWindow);
 
   // Trim cold startup working-set pages once after launch & gently every 5 minutes when idle
-  setTimeout(() => { if (!isExpanded) requestMemoryTrim(); }, 9000);
-  setInterval(() => { if (!isExpanded) requestMemoryTrim(); }, 5 * 60 * 1000);
+  trackTimeout(() => { if (!isExpanded) requestMemoryTrim(); }, 9000);
+  trackInterval(() => { if (!isExpanded) requestMemoryTrim(); }, 5 * 60 * 1000);
 
   // Check for GitHub Releases updates 12s after launch & every 6 hours (zero-bloat HTTPS check)
-  setTimeout(() => checkForUpdates(false), 12000);
-  setInterval(() => checkForUpdates(false), 6 * 60 * 60 * 1000);
+  trackTimeout(() => checkForUpdates(false), 12000);
+  trackInterval(() => checkForUpdates(false), 6 * 60 * 60 * 1000);
 
   // Refresh weather, prayer, calendar, custom feeds every 5 minutes
-  setInterval(refreshExternalData, 5 * 60 * 1000);
+  trackInterval(refreshExternalData, 5 * 60 * 1000);
 
   // Check every 60s for date rollover so Kemenag prayer times always stay synced daily/weekly
-  setInterval(() => {
+  trackInterval(() => {
     if (getTodayDateKey() !== lastPrayerDateKey) {
       refreshExternalData();
     }
   }, 60 * 1000);
 
   // Alarm scheduler (10s interval + immediate check on system resume from sleep)
-  setInterval(checkAlarms, 10 * 1000);
+  trackInterval(checkAlarms, 10 * 1000);
   powerMonitor.on('resume', () => {
-    setTimeout(checkAlarms, 1500);
+    trackTimeout(checkAlarms, 1500);
   });
 });
 
 app.on('will-quit', () => {
   isQuitting = true;
   clearTimeout(bridgeRestartTimer);
+  clearTimeout(focusFinishTimer);
+  clearTimeout(cursorPollTimer);
+  for (const id of trackedTimers) clearTimeout(id);
+  trackedTimers.clear();
+  for (const id of trackedIntervals) clearInterval(id);
+  trackedIntervals.clear();
   if (gcalWatchTimer) clearInterval(gcalWatchTimer);
   globalShortcut.unregisterAll();
   if (bridgeProc) {

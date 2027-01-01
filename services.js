@@ -921,7 +921,7 @@ function expandRruleInstances(startDate, durationMs, rruleStr, exdatesSet, windo
     if (k && v) parts[k.toUpperCase().trim()] = v.trim();
   }
   const freq = (parts.FREQ || '').toUpperCase();
-  if (freq !== 'WEEKLY' && freq !== 'DAILY') return [];
+  if (freq !== 'WEEKLY' && freq !== 'DAILY' && freq !== 'MONTHLY' && freq !== 'YEARLY') return [];
 
   const interval = Math.max(1, parseInt(parts.INTERVAL || '1', 10) || 1);
   const untilParsed = parts.UNTIL ? parseIcsDate(parts.UNTIL) : null;
@@ -956,6 +956,14 @@ function expandRruleInstances(startDate, durationMs, rruleStr, exdatesSet, windo
       const weekDiff = Math.floor(dayDiff / 7);
       if (weekDiff % interval !== 0) continue;
       if (!byDays.includes(cand.getDay())) continue;
+    } else if (freq === 'MONTHLY') {
+      if (cand.getDate() !== startDate.getDate()) continue;
+      const monthDiff = (cand.getFullYear() - startDate.getFullYear()) * 12 + (cand.getMonth() - startDate.getMonth());
+      if (monthDiff < 0 || monthDiff % interval !== 0) continue;
+    } else if (freq === 'YEARLY') {
+      if (cand.getMonth() !== startDate.getMonth() || cand.getDate() !== startDate.getDate()) continue;
+      const yearDiff = cand.getFullYear() - startDate.getFullYear();
+      if (yearDiff < 0 || yearDiff % interval !== 0) continue;
     }
 
     const dateKey = `${cand.getFullYear()}${String(cand.getMonth() + 1).padStart(2, '0')}${String(cand.getDate()).padStart(2, '0')}`;
@@ -967,6 +975,7 @@ function expandRruleInstances(startDate, durationMs, rruleStr, exdatesSet, windo
 
 function inferTagAndColor(title) {
   const s = String(title || '').toLowerCase();
+  if (/^\[birthday\]|\b(ultah|ulang\s*tahun|birthday|bday|hbd|milad)\b/i.test(s)) return { tag: 'Birthday', color: '#ec4899' };
   if (/^\[(kuliah|study)\]|kuliah|study|class|lecture|ta\b|skripsi|kampus|campus|ujian|exam|seminar/i.test(s)) return { tag: 'Study', color: '#4986e7' };
   if (/^\[(pro|work)|proyek|project|kantor|office|meeting|rapat|kerja|work|client|deadline|sprint/i.test(s)) return { tag: 'Work', color: '#16a765' };
   if (/^\[(sosial|social)\]|nongkrong|bukber|reuni|komunitas|social|dinner|party|hangout/i.test(s)) return { tag: 'Social', color: '#fa573c' };
@@ -980,7 +989,7 @@ function parseIcs(icsText) {
   const blocks = unfolded.split(/BEGIN:VEVENT/i).slice(1);
   const now = Date.now();
   const windowStart = now - 3600 * 1000;
-  const windowEnd = now + 7 * 24 * 3600 * 1000;
+  const windowEnd = now + 30 * 24 * 3600 * 1000;
 
   for (const blk of blocks) {
     const body = blk.split(/END:VEVENT/i)[0] || '';
@@ -1004,7 +1013,7 @@ function parseIcs(icsText) {
     const durationMs = Math.max(900000, endMs - startMs);
     const { tag, color } = inferTagAndColor(summary);
 
-    if (rruleRaw && !parsed.allDay) {
+    if (rruleRaw) {
       const exdatesSet = new Set();
       const exRe = /^EXDATE(?:;[^:]*)?:(.*)$/gim;
       let exMatch;
@@ -1024,7 +1033,7 @@ function parseIcs(icsText) {
           location,
           startMs: inst.startMs,
           endMs: inst.endMs,
-          allDay: false,
+          allDay: parsed.allDay,
           source: 'gcal'
         });
       }
@@ -1043,7 +1052,7 @@ function parseIcs(icsText) {
     }
   }
   events.sort((a, b) => a.startMs - b.startMs);
-  return events.slice(0, 24);
+  return events.slice(0, 36);
 }
 
 const DEFAULT_CALENDARS = [];
@@ -1517,6 +1526,8 @@ module.exports = {
   cleanTrackInfo,
   parseLrc,
   parseIcs,
+  expandRruleInstances,
+  inferTagAndColor,
   fetchLyrics,
   fetchAlbumArtHD,
   fetchWeather,

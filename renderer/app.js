@@ -11,12 +11,15 @@ const ICONS = {
   pause: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>`,
   vol: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`,
   mute: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`,
+  mic: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>`,
+  micOff: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><line x1="12" y1="19" x2="12" y2="22"/></svg>`,
   sun: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`,
   cloud: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>`,
   rain: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M16 14v6M8 14v6M12 16v6"/></svg>`,
   sync: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>`,
   autohide: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 15l-6-6-6 6"/><line x1="4" y1="5" x2="20" y2="5"/></svg>`,
-  folder: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`
+  folder: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`,
+  chevronDown: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`
 };
 
 function weatherIconSvg(kind) {
@@ -43,6 +46,7 @@ let mediaState = { active: false, status: 'Stopped', position: 0, duration: 0, t
 let lyricsState = { found: false, lines: [], plain: [] };
 let externalState = { weather: null, prayer: null, calendar: { events: [] }, customFeeds: [] };
 let shelfState = [];
+let clipboardHistoryState = [];
 let volumeState = { volume: 0, muted: false };
 
 let isExpanded = false;
@@ -85,6 +89,8 @@ document.querySelectorAll('[data-ico]').forEach(el => {
 document.getElementById('play-ico').innerHTML = ICONS.play;
 document.getElementById('idle-weather-icon').innerHTML = ICONS.cloud;
 document.getElementById('hdr-vol-ico').innerHTML = ICONS.vol;
+const hdrMicIco = document.getElementById('hdr-mic-ico');
+if (hdrMicIco) hdrMicIco.innerHTML = ICONS.mic;
 document.getElementById('pill-art').src = DEFAULT_VINYL_ART;
 document.getElementById('exp-art').src  = DEFAULT_VINYL_ART;
 document.getElementById('pill-art').onerror = (e) => { e.target.src = DEFAULT_VINYL_ART; };
@@ -176,6 +182,7 @@ const CAL_TAG_DISPLAY = {
   sosial: 'Social',
   social: 'Social',
   personal: 'Personal',
+  birthday: 'Birthday',
   kalender: 'Calendar',
   calendar: 'Calendar'
 };
@@ -220,7 +227,39 @@ function fmtHHMM(ms) {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
+let focusState = { running: false, endMs: 0, remainingMs: 25 * 60 * 1000, durationMs: 25 * 60 * 1000, mode: 'focus', muteNotif: true, completed: false };
+let focusCompletedBanner = null;
+let webhookTasksState = [];
+let micState = { available: false, muted: false, initial: true };
+
+function fmtTimerMMSS(ms) {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function getFocusRemainingMs() {
+  if (focusState.running && focusState.endMs > 0) {
+    return Math.max(0, focusState.endMs - Date.now());
+  }
+  return Math.max(0, Number(focusState.remainingMs || 0));
+}
+
 function getNextCountdown() {
+  if (webhookTasksState.length > 0) {
+    const t = webhookTasksState[webhookTasksState.length - 1];
+    const lbl = String(t.title || 'Task').slice(0, 18);
+    const suffix = t.progress !== null && t.progress !== undefined ? ` · ${t.progress}%` : (t.text ? ` · ${String(t.text).slice(0, 12)}` : '');
+    return { text: `${lbl}${suffix}`, color: t.progress >= 100 ? '#10b981' : '#38bdf8' };
+  }
+
+  if (focusState.running) {
+    const rem = getFocusRemainingMs();
+    const prefix = focusState.mode === 'break' ? 'Break' : 'Focus';
+    return { text: `${prefix} · ${fmtTimerMMSS(rem)}`, color: focusState.mode === 'break' ? '#10b981' : '#f59e0b' };
+  }
+
   const nowMs = Date.now();
   const now = new Date(nowMs);
   const curMin = now.getHours() * 60 + now.getMinutes();
@@ -551,6 +590,10 @@ function updateClockAndAlert() {
   if (!isExpanded && !mediaState.active && !isHudActive && !isSchedAlertActive) {
     syncNotchClass();
   }
+  if (isExpanded && focusState.running) {
+    const disp = document.getElementById('focus-clock-display');
+    if (disp) disp.textContent = fmtTimerMMSS(getFocusRemainingMs());
+  }
 }
 
 let shapeAnimEndMs = 0;
@@ -614,10 +657,11 @@ function syncNotchClass() {
   if (topEdgeSensor) {
     topEdgeSensor.classList.toggle('active-sensor', Boolean(config.autoHideTopEdge));
   }
-  const hideFs = Boolean(config.autoHideFullscreen && mediaState.fullscreen && !isExpanded && !activeRingingAlarm);
+  const isAlertLock = Boolean(activeRingingAlarm || focusCompletedBanner);
+  const hideFs = Boolean(config.autoHideFullscreen && mediaState.fullscreen && !isExpanded && !isAlertLock);
   shell.classList.toggle('is-hidden-fs', hideFs);
 
-  const hideTop = Boolean(config.autoHideTopEdge && !isExpanded && !isPinned && !isHoveringTopZone && !isSchedAlertActive && !isHudActive && !activeRingingAlarm);
+  const hideTop = Boolean(config.autoHideTopEdge && !isExpanded && !isPinned && !isHoveringTopZone && !isSchedAlertActive && !isHudActive && !isAlertLock);
   shell.classList.toggle('is-hidden-top', hideTop);
 
   let targetState = 'state-idle';
@@ -673,7 +717,7 @@ function expandNotch(focusTab) {
 }
 
 function collapseNotch() {
-  if (isPinned || activeRingingAlarm) return;
+  if (isPinned || activeRingingAlarm || focusCompletedBanner) return;
   const activeEl = document.activeElement;
   if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT')) return;
   isHoveringTopZone = false;
@@ -1485,7 +1529,13 @@ function renderExternalUi() {
   const allEvents = calData.events || [];
   const filteredEvents = currentCalFilter === 'all'
     ? allEvents
-    : allEvents.filter(ev => normalizeCalTag(ev.tag).toLowerCase() === normalizeCalTag(currentCalFilter).toLowerCase());
+    : allEvents.filter(ev => {
+        const normTag = normalizeCalTag(ev.tag).toLowerCase();
+        if (currentCalFilter === 'Birthday') {
+          return normTag === 'birthday' || /\b(ultah|ulang\s*tahun|birthday|bday|hbd|milad)\b/i.test(String(ev.title || ''));
+        }
+        return normTag === normalizeCalTag(currentCalFilter).toLowerCase();
+      });
 
   if (filteredEvents.length === 0) {
     if (!config.icsUrl && allEvents.length === 0) {
@@ -1556,6 +1606,45 @@ function renderExternalUi() {
     fBar.appendChild(span);
   });
   updateClockAndAlert();
+}
+
+function renderClipboardHistoryUi() {
+  const listEl = document.getElementById('clip-history-list');
+  if (!listEl) return;
+  listEl.innerHTML = '';
+  if (!clipboardHistoryState || clipboardHistoryState.length === 0) {
+    listEl.innerHTML = '<div class="card-sub" style="opacity:.6;padding:2px 0;">Copy text (Ctrl+C) to save history automatically.</div>';
+    return;
+  }
+  clipboardHistoryState.forEach((item) => {
+    const row = document.createElement('div');
+    row.className = 'clip-history-item';
+    row.title = item.text;
+    row.innerHTML = `
+      <span class="clip-history-text">${escapeHtml(String(item.text || '').replace(/\s+/g, ' ').trim())}</span>
+      <div class="ev-row">
+        <button type="button" class="mini-btn subtle" data-clip-copy="${escapeHtml(item.id)}" style="height:18px;padding:0 6px;font-size:9.5px;">Copy</button>
+        <button type="button" class="cal-del-btn" data-clip-del="${escapeHtml(item.id)}" title="Delete">×</button>
+      </div>
+    `;
+    listEl.appendChild(row);
+  });
+  listEl.querySelectorAll('[data-clip-copy]').forEach(btn => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const found = clipboardHistoryState.find(x => x.id === btn.dataset.clipCopy);
+      if (found) {
+        await window.notchApi.copyText(found.text);
+        flashHud(ICONS.shelf, 'Copied', 100, 1200);
+      }
+    });
+  });
+  listEl.querySelectorAll('[data-clip-del]').forEach(btn => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await window.notchApi.removeClipboardItem(btn.dataset.clipDel);
+    });
+  });
 }
 
 function renderShelfUi() {
@@ -1676,15 +1765,55 @@ function stopAlarmChime() {
 function renderAlarmRingBanner() {
   const banner = document.getElementById('alarm-ring-banner');
   if (!banner) return;
-  if (!activeRingingAlarm) {
+  const ringing = activeRingingAlarm || focusCompletedBanner;
+  if (!ringing) {
     banner.classList.add('hidden');
     return;
   }
-  document.getElementById('alarm-ring-time').textContent = activeRingingAlarm.time || '00:00';
-  document.getElementById('alarm-ring-label').textContent = activeRingingAlarm.label || 'Alarm';
+  const isFocus = Boolean(!activeRingingAlarm && focusCompletedBanner);
+  document.getElementById('alarm-ring-time').textContent = isFocus ? '00:00' : (activeRingingAlarm.time || '00:00');
+  document.getElementById('alarm-ring-label').textContent = isFocus
+    ? (focusCompletedBanner.mode === 'break' ? 'Break finished!' : 'Focus session complete!')
+    : (activeRingingAlarm.label || 'Alarm');
+  document.getElementById('btn-alarm-snooze')?.classList.toggle('hidden', isFocus);
+  document.getElementById('btn-alarm-dismiss')?.classList.toggle('hidden', isFocus);
+  document.getElementById('btn-focus-break')?.classList.toggle('hidden', !isFocus);
+  document.getElementById('btn-focus-done')?.classList.toggle('hidden', !isFocus);
   const snoozeBtn = document.getElementById('btn-alarm-snooze');
-  if (snoozeBtn) snoozeBtn.textContent = `Snooze ${activeRingingAlarm.snoozeMin || 5}m`;
+  if (snoozeBtn && !isFocus) snoozeBtn.textContent = `Snooze ${activeRingingAlarm.snoozeMin || 5}m`;
   banner.classList.remove('hidden');
+}
+
+function renderFocusUi() {
+  const disp = document.getElementById('focus-clock-display');
+  const startBtn = document.getElementById('btn-focus-start');
+  const dndChk = document.getElementById('chk-focus-dnd');
+  const pill = document.getElementById('focus-status-pill');
+  if (disp) disp.textContent = fmtTimerMMSS(getFocusRemainingMs());
+  if (startBtn) startBtn.textContent = focusState.running ? 'Pause' : 'Start';
+  if (dndChk) dndChk.checked = focusState.muteNotif !== false;
+  if (pill) {
+    pill.classList.toggle('hidden', !focusState.running);
+    pill.textContent = focusState.mode === 'break' ? 'Break Active' : 'Focus Active';
+  }
+  updateClockAndAlert();
+}
+
+function renderMicUi(flash = false) {
+  const btn = document.getElementById('btn-mic-quick');
+  const ico = document.getElementById('hdr-mic-ico');
+  const muted = Boolean(micState.muted);
+  if (ico) ico.innerHTML = muted ? ICONS.micOff : ICONS.mic;
+  if (btn) {
+    btn.classList.toggle('mic-muted', muted);
+    btn.disabled = micState.available === false;
+    btn.title = micState.available === false
+      ? 'No microphone detected'
+      : (muted ? 'Mic Muted (Ctrl+Alt+M)' : 'Mic Active (Ctrl+Alt+M)');
+  }
+  if (flash && !isExpanded && micState.available !== false) {
+    flashHud(muted ? ICONS.micOff : ICONS.mic, muted ? 'Mic Muted' : 'Mic Active', muted ? 0 : 100, 1700);
+  }
 }
 
 function renderAlarmsUi() {
@@ -1719,6 +1848,57 @@ function renderAlarmsUi() {
   });
   listEl.querySelectorAll('[data-alarm-del]').forEach(btn => {
     btn.addEventListener('click', () => window.notchApi.removeAlarm(btn.dataset.alarmDel));
+  });
+}
+
+function parseIcsUrlList(raw) {
+  const seen = new Set();
+  const out = [];
+  for (const part of String(raw || '').split(/[\s,;]+/)) {
+    const clean = part.trim().replace(/^webcal:\/\//i, 'https://');
+    if (/^https?:\/\//i.test(clean) && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+function formatIcsLabel(urlStr) {
+  try {
+    const u = new URL(urlStr);
+    const gcalMatch = u.pathname.match(/\/calendar\/ical\/([^/]+)/i);
+    if (gcalMatch && gcalMatch[1]) {
+      return decodeURIComponent(gcalMatch[1]);
+    }
+    const tail = u.pathname.split('/').filter(Boolean).pop() || '';
+    return tail ? `${u.hostname}/${tail}` : u.hostname;
+  } catch {
+    return urlStr.slice(0, 36);
+  }
+}
+
+function renderIcsLinksUi() {
+  const listEl = document.getElementById('ics-links-list');
+  if (!listEl) return;
+  const urls = parseIcsUrlList(config.icsUrl);
+  listEl.innerHTML = '';
+  urls.forEach((u, idx) => {
+    const row = document.createElement('div');
+    row.className = 'ics-link-item';
+    row.title = u;
+    row.innerHTML = `
+      <span class="ics-link-lbl">${escapeHtml(formatIcsLabel(u))}</span>
+      <button type="button" class="cal-del-btn" data-ics-del="${idx}" title="Remove calendar">×</button>
+    `;
+    listEl.appendChild(row);
+  });
+  listEl.querySelectorAll('[data-ics-del]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const idx = Number(btn.dataset.icsDel);
+      const next = parseIcsUrlList(config.icsUrl).filter((_, i) => i !== idx);
+      await window.notchApi.saveConfig({ icsUrl: next.join(', ') });
+    });
   });
 }
 
@@ -1769,7 +1949,7 @@ function renderSettingsUi() {
   document.querySelectorAll('[data-notif-mode]').forEach(b => b.classList.toggle('active', b.dataset.notifMode === notifMode));
 
   document.getElementById('set-city').value = config.city || 'Jakarta';
-  document.getElementById('set-ics').value = config.icsUrl || '';
+  renderIcsLinksUi();
   renderAlarmsUi();
   updateClockAndAlert();
   syncNotchClass();
@@ -1860,6 +2040,26 @@ document.getElementById('btn-shelf-paste').addEventListener('click', async () =>
 document.getElementById('btn-shelf-clear')?.addEventListener('click', async () => {
   await window.notchApi.clearShelf();
 });
+document.getElementById('btn-clip-clear')?.addEventListener('click', async () => {
+  await window.notchApi.clearClipboardHistory?.();
+});
+
+const audioPopoverEl = document.getElementById('audio-device-popover');
+document.getElementById('btn-audio-devices')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!audioPopoverEl) return;
+  const willOpen = audioPopoverEl.classList.contains('hidden');
+  audioPopoverEl.classList.toggle('hidden', !willOpen);
+  if (willOpen) {
+    audioPopoverEl.innerHTML = '<div class="card-sub" style="padding:4px 6px;">Loading devices...</div>';
+    window.notchApi.listAudioDevices?.();
+  }
+});
+document.addEventListener('click', (e) => {
+  if (audioPopoverEl && !audioPopoverEl.classList.contains('hidden') && !audioPopoverEl.contains(e.target) && !e.target.closest('#btn-audio-devices')) {
+    audioPopoverEl.classList.add('hidden');
+  }
+});
 
 // Category filter pills in Calendar tab
 document.querySelectorAll('#cal-filters [data-cal-filter]').forEach(btn => {
@@ -1896,6 +2096,75 @@ document.getElementById('btn-toggle-ev-form').addEventListener('click', () => {
 });
 
 // Alarm controls
+
+function switchAlarmSubtab(name) {
+  document.querySelectorAll('[data-alarm-subtab]').forEach(b => b.classList.toggle('active', b.dataset.alarmSubtab === name));
+  document.getElementById('subpane-alarm')?.classList.toggle('hidden', name !== 'alarm');
+  document.getElementById('subpane-timer')?.classList.toggle('hidden', name !== 'timer');
+}
+
+document.querySelectorAll('[data-alarm-subtab]').forEach(btn => {
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    switchAlarmSubtab(btn.dataset.alarmSubtab);
+  });
+});
+
+document.getElementById('btn-mic-quick')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  window.notchApi.toggleMic?.();
+});
+
+document.getElementById('btn-focus-start')?.addEventListener('click', async () => {
+  if (focusState.running) {
+    await window.notchApi.pauseFocus();
+  } else {
+    await window.notchApi.startFocus({ muteNotif: document.getElementById('chk-focus-dnd')?.checked !== false });
+  }
+});
+
+document.getElementById('btn-focus-reset')?.addEventListener('click', async () => {
+  const mins = Number(document.getElementById('focus-custom-min')?.value || 25);
+  await window.notchApi.resetFocus({ minutes: mins, mode: 'focus', muteNotif: document.getElementById('chk-focus-dnd')?.checked !== false });
+});
+
+document.querySelectorAll('[data-focus-preset]').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const mins = Number(btn.dataset.focusPreset || 25);
+    const mode = btn.dataset.focusMode === 'break' ? 'break' : 'focus';
+    const customIn = document.getElementById('focus-custom-min');
+    if (customIn) customIn.value = String(mins);
+    await window.notchApi.resetFocus({ minutes: mins, mode, muteNotif: document.getElementById('chk-focus-dnd')?.checked !== false });
+    await window.notchApi.startFocus({ minutes: mins, mode, muteNotif: document.getElementById('chk-focus-dnd')?.checked !== false });
+  });
+});
+
+document.getElementById('btn-focus-apply')?.addEventListener('click', async () => {
+  const mins = Math.max(1, Math.min(180, Number(document.getElementById('focus-custom-min')?.value || 25)));
+  await window.notchApi.resetFocus({ minutes: mins, mode: 'focus', muteNotif: document.getElementById('chk-focus-dnd')?.checked !== false });
+});
+
+document.getElementById('chk-focus-dnd')?.addEventListener('change', async (e) => {
+  await window.notchApi.setFocusMute(e.target.checked);
+});
+
+document.getElementById('btn-focus-done')?.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  focusCompletedBanner = null;
+  stopAlarmChime();
+  renderAlarmRingBanner();
+  await window.notchApi.dismissFocusComplete();
+});
+
+document.getElementById('btn-focus-break')?.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  focusCompletedBanner = null;
+  stopAlarmChime();
+  renderAlarmRingBanner();
+  await window.notchApi.dismissFocusComplete();
+  await window.notchApi.startFocus({ minutes: 5, mode: 'break', muteNotif: false });
+  switchAlarmSubtab('timer');
+});
 
 document.querySelectorAll('#alarm-days-in .alarm-day-btn').forEach(btn => {
   btn.addEventListener('click', () => btn.classList.toggle('active'));
@@ -2115,9 +2384,21 @@ document.getElementById('btn-save-city').addEventListener('click', () => {
   const c = document.getElementById('set-city').value.trim() || 'Jakarta';
   window.notchApi.saveConfig({ city: c });
 });
-document.getElementById('btn-save-ics').addEventListener('click', () => {
-  const cleanUrl = document.getElementById('set-ics').value.replace(/webcal:\/\//gi, 'https://').trim();
-  window.notchApi.saveConfig({ icsUrl: cleanUrl });
+async function addIcsUrlsFromInput() {
+  const inp = document.getElementById('set-ics-in');
+  if (!inp) return;
+  const incoming = parseIcsUrlList(inp.value);
+  if (incoming.length === 0) return;
+  const merged = Array.from(new Set([...parseIcsUrlList(config.icsUrl), ...incoming]));
+  inp.value = '';
+  await window.notchApi.saveConfig({ icsUrl: merged.join(', ') });
+}
+document.getElementById('btn-add-ics')?.addEventListener('click', addIcsUrlsFromInput);
+document.getElementById('set-ics-in')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    addIcsUrlsFromInput();
+  }
 });
 
 async function handleGcalConnect() {
@@ -2281,7 +2562,69 @@ window.notchApi.onAlarmTrigger?.((alarm) => {
   renderAlarmRingBanner();
   startAlarmChime();
   window.notchApi.setMouseInteractive(true);
+  switchAlarmSubtab('alarm');
   expandNotch('alarm');
+});
+
+window.notchApi.onFocusUpdate?.((st) => {
+  if (st) {
+    focusState = st;
+    renderFocusUi();
+  }
+});
+
+window.notchApi.onFocusComplete?.((info) => {
+  focusCompletedBanner = info || { mode: 'focus' };
+  renderAlarmRingBanner();
+  startAlarmChime();
+  window.notchApi.setMouseInteractive(true);
+  switchAlarmSubtab('timer');
+  expandNotch('alarm');
+});
+
+window.notchApi.onWebhookTasks?.((tasks) => {
+  webhookTasksState = Array.isArray(tasks) ? tasks : [];
+  updateClockAndAlert();
+  if (!isExpanded && webhookTasksState.length > 0) {
+    const latest = webhookTasksState[webhookTasksState.length - 1];
+    if (latest.progress !== null && latest.progress !== undefined) {
+      flashHud(ICONS.sync, latest.title || 'Task', latest.progress, latest.progress >= 100 ? 2200 : 1800);
+    }
+  }
+});
+
+window.notchApi.onMicUpdate?.((m) => {
+  if (!m) return;
+  micState = m;
+  renderMicUi(!m.initial);
+});
+
+window.notchApi.onClipboardHistory?.((items) => {
+  clipboardHistoryState = Array.isArray(items) ? items : [];
+  renderClipboardHistoryUi();
+});
+
+window.notchApi.onAudioDevices?.((devices) => {
+  if (!audioPopoverEl) return;
+  const list = Array.isArray(devices) ? devices : [];
+  audioPopoverEl.innerHTML = '';
+  if (list.length === 0) {
+    audioPopoverEl.innerHTML = '<div class="card-sub" style="padding:4px 6px;">No active audio outputs found.</div>';
+    return;
+  }
+  list.forEach((dev) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `audio-dev-item ${dev.isDefault ? 'active' : ''}`;
+    btn.title = dev.name;
+    btn.innerHTML = `<span class="audio-dev-name">${escapeHtml(dev.name)}</span><span>${dev.isDefault ? '✓' : ''}</span>`;
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      window.notchApi.setAudioDevice?.(dev.id);
+      audioPopoverEl.classList.add('hidden');
+    });
+    audioPopoverEl.appendChild(btn);
+  });
 });
 
 window.notchApi.onShelfUpdate((d) => {
@@ -2336,6 +2679,7 @@ window.notchApi.onTopEdgeHover?.((action) => {
 window.notchApi.getState().then(s => {
   if (s.config) { config = s.config; renderSettingsUi(); }
   if (s.shelf) { shelfState = s.shelf; renderShelfUi(); }
+  if (s.clipboardHistory) { clipboardHistoryState = s.clipboardHistory; renderClipboardHistoryUi(); }
   if (s.external) { externalState = s.external; renderExternalUi(); }
   if (s.lyrics) {
     lyricsState = s.lyrics;
@@ -2343,6 +2687,9 @@ window.notchApi.getState().then(s => {
   }
   if (s.media) { mediaState = s.media; renderMediaUi(); ensureLyricLoop(); }
   if (s.volume) applyVolumeUi(s.volume, true);
+  if (s.mic) { micState = s.mic; renderMicUi(false); }
+  if (s.focus) { focusState = s.focus; renderFocusUi(); }
+  if (s.webhookTasks) { webhookTasksState = s.webhookTasks; }
   if (s.update) renderUpdateButton(s.update);
   updateClockAndAlert();
 });
