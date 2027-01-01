@@ -596,8 +596,7 @@ function updateClockAndAlert() {
   }
 }
 
-let shapeAnimEndMs = 0;
-let shapeRafRunning = false;
+let shapeSyncTimer = null;
 let lastShapeKey = '';
 let suppressHoverUntil = 0;
 
@@ -630,25 +629,16 @@ function syncWindowShape() {
   }
 }
 
-function animateShapeTransition(durationMs = 520) {
-  shapeAnimEndMs = Math.max(shapeAnimEndMs, performance.now() + durationMs);
+function animateShapeTransition(durationMs = 420) {
   syncWindowShape();
-  if (shapeRafRunning) return;
-  shapeRafRunning = true;
-  const step = (now) => {
+  clearTimeout(shapeSyncTimer);
+  shapeSyncTimer = setTimeout(() => {
     syncWindowShape();
-    if (now < shapeAnimEndMs) {
-      requestAnimationFrame(step);
-    } else {
-      shapeRafRunning = false;
-      syncWindowShape();
-      if (shell.classList.contains('is-hidden-top') || shell.classList.contains('is-hidden-fs')) {
-        lastShapeKey = 'hidden';
-        window.notchApi.updateShape({ hidden: true });
-      }
+    if (shell.classList.contains('is-hidden-top') || shell.classList.contains('is-hidden-fs')) {
+      lastShapeKey = 'hidden';
+      window.notchApi.updateShape({ hidden: true });
     }
-  };
-  requestAnimationFrame(step);
+  }, Math.min(440, Math.max(120, Number(durationMs) || 380)));
 }
 
 let prevStateSignature = '';

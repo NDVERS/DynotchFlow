@@ -1299,8 +1299,13 @@ async function checkForUpdates(manual = false) {
       }
     }
   } catch (err) {
-    appendAppLog('updater:check', err);
-    emitUpdateState({ status: 'error', error: String(err?.message || 'Check failed') });
+    const errMsg = String(err?.message || 'Check failed');
+    if (!manual && errMsg.includes('HTTP 404')) {
+      emitUpdateState({ status: 'latest', latestVersion: APP_VERSION, downloadUrl: '', expectedSha256: '', releaseUrl: 'https://github.com/NDVERS/DynotchFlow/releases/latest', progress: 0, error: '' });
+    } else {
+      appendAppLog('updater:check', err);
+      emitUpdateState({ status: 'error', error: errMsg });
+    }
     if (manual) {
       sendToRenderer('bridge:toast', {
         title: 'Update Check Failed',
