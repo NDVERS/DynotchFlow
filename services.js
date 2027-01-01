@@ -1192,13 +1192,16 @@ async function fetchCalendarEvents(icsUrl, localEvents = [], gcalAccount = '', c
     remote.push(...cliRes.events);
   }
 
-  // 2. Private/Public iCal (.ics) URLs (supports single/multiple links + webcal:// -> https://)
-  const urls = String(icsUrl || '')
+  // 2. Private/Public iCal (.ics) URLs (validated against SSRF via assertPublicHttpsUrl)
+  const rawUrls = String(icsUrl || '')
     .split(/[\s,;]+/)
     .map(u => u.trim().replace(/^webcal:\/\//i, 'https://'))
     .filter(u => /^https?:\/\//i.test(u));
-  if (urls.length > 0) {
-    const icsResults = await Promise.allSettled(urls.map(u => fetchText(u, 9000)));
+  if (rawUrls.length > 0) {
+    const icsResults = await Promise.allSettled(rawUrls.map(async (u) => {
+      const safeUrl = await assertPublicHttpsUrl(u);
+      return await fetchText(safeUrl, 9000);
+    }));
     for (const r of icsResults) {
       if (r.status === 'fulfilled' && r.value) {
         remote.push(...parseIcs(r.value));
@@ -1520,5 +1523,6 @@ module.exports = {
   geocodeCity,
   fetchPrayerTimes,
   fetchCalendarEvents,
-  fetchCustomFeed
+  fetchCustomFeed,
+  assertPublicHttpsUrl
 };

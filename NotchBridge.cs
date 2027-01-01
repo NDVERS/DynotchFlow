@@ -713,7 +713,7 @@ public static class Program {
         while (true) {
             wakeEvent.Reset();
             trimTick++;
-            if (!isNotchExpanded && (trimTick == 3 || trimTick == 10 || trimTick % 40 == 0)) {
+            if (!isNotchExpanded && (trimTick == 15 || (lastSentStatus != "Playing" && trimTick % 450 == 0))) {
                 TrimMemoryFootprint();
             }
             if (lastSentStatus == "Playing" ? (trimTick % 3 == 0) : true) {

@@ -96,6 +96,14 @@ function fmtSec(sec) {
   return `${m}:${r < 10 ? '0' : ''}${r}`;
 }
 
+function sanitizeCssImageUrl(uri) {
+  const s = String(uri || '').trim();
+  if (!s) return '';
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(s)) return s;
+  if (/^https:\/\/[^\s"'()<>\\]+$/i.test(s)) return s;
+  return '';
+}
+
 function escapeHtml(str) {
   return String(str || '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
 }
@@ -773,6 +781,7 @@ wavyCanvas.addEventListener('pointerdown', (e) => {
   timeCurEl.textContent = fmtSec(seekFraction * dur);
   timeTotEl.textContent = '-' + fmtSec(Math.max(0, dur - seekFraction * dur));
   ensureScrubberLoop();
+  ensureLyricLoop();
 });
 
 wavyCanvas.addEventListener('pointermove', (e) => {
@@ -794,6 +803,7 @@ wavyCanvas.addEventListener('pointerup', (e) => {
     mediaState.ts = Date.now();
     window.notchApi.mediaAction('seek', targetSec);
   }
+  ensureLyricLoop();
 });
 
 let scrubberRafRunning = false;
@@ -1144,9 +1154,20 @@ function resolveVocalLyricState(lines, syncPos, leadSec = 0.28) {
   };
 }
 
-// 45ms lyric & timeline interpolation ticker (throttled idle clock & snappy vocal sync)
-let clockSubTick = 0;
-let lastRenderedPosSec = -1;
+// 45ms lyric & timeline interpolation ticker (active ONLY during Playing or seeking; 1000ms idle clock)
+let lyricTickerId = null;
+
+function ensureLyricLoop() {
+  const shouldRun = Boolean(mediaState.active && (mediaState.status === 'Playing' || isSeeking));
+  if (shouldRun && !lyricTickerId) {
+    lyricTickerId = setInterval(tickLiveLyrics, 45);
+  } else if (!shouldRun && lyricTickerId) {
+    clearInterval(lyricTickerId);
+    lyricTickerId = null;
+  }
+}
+
+setInterval(updateClockAndAlert, 1000);
 
 function tickLiveLyrics() {
   if (!mediaState.active) return;
@@ -1203,14 +1224,6 @@ function tickLiveLyrics() {
     if (isExpanded && idx >= 0) scrollActiveLyricIntoView(false);
   }
 }
-
-setInterval(() => {
-  clockSubTick++;
-  if (clockSubTick % 55 === 1) {
-    updateClockAndAlert();
-  }
-  tickLiveLyrics();
-}, 45);
 
 function flashHud(iconHtml, label, pct, durationMs = 2200) {
   if (isSchedAlertActive) return; // Keep priority on Schedule / Adzan Alert Banner
@@ -1323,11 +1336,11 @@ function renderMediaUi() {
         const expArt  = document.getElementById('exp-art');
         const backdrop = document.getElementById('cover-backdrop');
         if (mediaState.thumbnail) {
-          const thumbUri = mediaState.thumbnail;
+          const thumbUri = sanitizeCssImageUrl(mediaState.thumbnail);
           const appRaw = mediaState.app;
           expArt.onload = () => {
             expArt.onload = null;
-            if (isBrowserPlaceholderCutout(expArt, appRaw)) {
+            if (!thumbUri || isBrowserPlaceholderCutout(expArt, appRaw)) {
               pillArt.src = DEFAULT_VINYL_ART;
               expArt.src  = DEFAULT_VINYL_ART;
               backdrop.style.backgroundImage = 'none';
@@ -1340,8 +1353,8 @@ function renderMediaUi() {
             backdrop.classList.add('has-cover');
             extractDominantColor(expArt);
           };
-          pillArt.src = thumbUri;
-          expArt.src  = thumbUri;
+          pillArt.src = thumbUri || DEFAULT_VINYL_ART;
+          expArt.src  = thumbUri || DEFAULT_VINYL_ART;
         } else {
           expArt.onload = null;
           pillArt.src = DEFAULT_VINYL_ART;
@@ -2052,12 +2065,14 @@ window.notchApi.onMediaUpdate((d) => {
   mediaState = d;
   renderMediaUi();
   tickLiveLyrics();
+  ensureLyricLoop();
 });
 
 window.notchApi.onLyricsUpdate((d) => {
   lyricsState = d || { found: false, lines: [], plain: [] };
   renderLyricsList();
   tickLiveLyrics();
+  ensureLyricLoop();
 });
 
 window.notchApi.onVolumeUpdate((d) => {
@@ -2172,7 +2187,7 @@ window.notchApi.getState().then(s => {
     lyricsState = s.lyrics;
     renderLyricsList();
   }
-  if (s.media) { mediaState = s.media; renderMediaUi(); }
+  if (s.media) { mediaState = s.media; renderMediaUi(); ensureLyricLoop(); }
   if (s.volume) applyVolumeUi(s.volume, true);
   if (s.update) renderUpdateButton(s.update);
   updateClockAndAlert();

@@ -11,7 +11,7 @@ const services = require('./services');
 const APP_VERSION = (() => {
   try { return String(require('./package.json').version || '1.0.6'); } catch { return '1.0.6'; }
 })();
-const GITHUB_RELEASES_API = 'https://api.github.com/repos/Asikraam/DynotchFlow/releases/latest';
+const GITHUB_RELEASES_API = 'https://api.github.com/repos/NDVERS/DynotchFlow/releases/latest';
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -164,7 +164,7 @@ let lastTrackKey = '';
 let lastLyricsResult = null;
 let lastMediaMsg = null;
 let lastVolumeMsg = null;
-let updateState = { status: 'idle', currentVersion: APP_VERSION, latestVersion: APP_VERSION, downloadUrl: '', expectedSha256: '', releaseUrl: 'https://github.com/Asikraam/DynotchFlow/releases/latest', progress: 0, error: '' };
+let updateState = { status: 'idle', currentVersion: APP_VERSION, latestVersion: APP_VERSION, downloadUrl: '', expectedSha256: '', releaseUrl: 'https://github.com/NDVERS/DynotchFlow/releases/latest', progress: 0, error: '' };
 let isDownloadingUpdate = false;
 let failedUpdateTag = '';
 let currentThumb = '';
@@ -740,6 +740,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       spellcheck: false,
       backgroundThrottling: false,
       v8CacheOptions: 'none',
@@ -801,94 +802,103 @@ function createWindow() {
   screen.on('display-metrics-changed', () => {
     try { cachedBounds = screen.getPrimaryDisplay().bounds; } catch {}
   });
-  setInterval(() => {
-    if (!win || win.isDestroyed() || isHiddenManual) return;
-    try {
-      const now = Date.now();
-      const pt = screen.getCursorScreenPoint();
-      const speedPx = prevCursorPt
-        ? (Math.abs(pt.x - prevCursorPt.x) + Math.abs(pt.y - prevCursorPt.y))
-        : 0;
-      prevCursorPt = pt;
-      const isCalm = speedPx <= 14;
+  let cursorPollTimer = null;
+  function scheduleCursorPoll() {
+    if (isQuitting) return;
+    let nextDelay = 200;
+    if (win && !win.isDestroyed() && !isHiddenManual) {
+      try {
+        const now = Date.now();
+        const pt = screen.getCursorScreenPoint();
+        const speedPx = prevCursorPt
+          ? (Math.abs(pt.x - prevCursorPt.x) + Math.abs(pt.y - prevCursorPt.y))
+          : 0;
+        prevCursorPt = pt;
+        const isCalm = speedPx <= 14;
 
-      const b = cachedBounds;
-      const winX = Math.round(b.x + (b.width - WIN_W) / 2 + Number(config.offsetX || 0));
-      const centerX = b.x + b.width / 2 + Number(config.offsetX || 0);
-      const pillH = Number(config.pillHeight || 40);
+        const b = cachedBounds;
+        const winX = Math.round(b.x + (b.width - WIN_W) / 2 + Number(config.offsetX || 0));
+        const centerX = b.x + b.width / 2 + Number(config.offsetX || 0);
+        const pillH = Number(config.pillHeight || 40);
 
-      // Tight top-center bezel sensor (y <= 2px, width 250px) so Chrome tabs aren't snagged
-      const touchTopBezel = pt.y <= b.y + 2 && Math.abs(pt.x - centerX) <= 125;
+        // Tight top-center bezel sensor (y <= 2px, width 250px) so Chrome tabs aren't snagged
+        const touchTopBezel = pt.y <= b.y + 2 && Math.abs(pt.x - centerX) <= 125;
 
-      let insideShell = false;
-      if (!currentShapeRect.hidden && currentShapeRect.width > 0 && currentShapeRect.height > 0) {
-        const padX = isExpanded ? 10 : 4;
-        const padY = isExpanded ? 12 : 4;
-        const sLeft = winX + currentShapeRect.x - padX;
-        const sRight = winX + currentShapeRect.x + currentShapeRect.width + padX;
-        const sBottom = b.y + currentShapeRect.y + currentShapeRect.height + padY;
-        insideShell = pt.x >= sLeft && pt.x <= sRight && pt.y >= b.y && pt.y <= sBottom;
-      } else if (now < hoverDropHoldUntil) {
-        insideShell = Math.abs(pt.x - centerX) <= 145 && pt.y >= b.y && pt.y <= b.y + pillH + 10;
-      }
-
-      // Cancel grace hold immediately if cursor clearly dropped down into browser tabs/content
-      if (pt.y > b.y + pillH + 14 && !isExpanded) {
-        hoverDropHoldUntil = 0;
-      }
-
-      if (insideShell || (touchTopBezel && !currentShapeRect.hidden)) {
-        setMouseIgnore(false);
-      } else if (!isExpanded && now >= revealHoldUntil) {
-        setMouseIgnore(true);
-      }
-
-      // Stage 1: Auto-Hide Top Edge -> Peek slim pill only after brief intentional dwell at y <= 2px
-      if (touchTopBezel && currentShapeRect.hidden) {
-        if (isCalm) {
-          if (!topTouchSinceMs) topTouchSinceMs = now;
-          if (now - topTouchSinceMs >= 110) {
-            wasInsideZone = true;
-            hoverDropHoldUntil = now + 320;
-            calmInsideSinceMs = now;
-            expandDispatched = false;
-            setMouseIgnore(false);
-            if (win.getOpacity() !== 1) win.setOpacity(1);
-            sendToRenderer('bridge:top-edge-hover', 'peek');
-          }
-        } else {
-          topTouchSinceMs = 0;
+        let insideShell = false;
+        if (!currentShapeRect.hidden && currentShapeRect.width > 0 && currentShapeRect.height > 0) {
+          const padX = isExpanded ? 10 : 4;
+          const padY = isExpanded ? 12 : 4;
+          const sLeft = winX + currentShapeRect.x - padX;
+          const sRight = winX + currentShapeRect.x + currentShapeRect.width + padX;
+          const sBottom = b.y + currentShapeRect.y + currentShapeRect.height + padY;
+          insideShell = pt.x >= sLeft && pt.x <= sRight && pt.y >= b.y && pt.y <= sBottom;
+        } else if (now < hoverDropHoldUntil) {
+          insideShell = Math.abs(pt.x - centerX) <= 145 && pt.y >= b.y && pt.y <= b.y + pillH + 10;
         }
-        return;
-      }
-      topTouchSinceMs = 0;
 
-      // Stage 2: Cursor inside visible pill -> require 380ms calm dwell before expanding to 524x266
-      if (insideShell || touchTopBezel) {
-        wasInsideZone = true;
-        revealHoldUntil = 0;
-        if (!isExpanded) {
+        // Cancel grace hold immediately if cursor clearly dropped down into browser tabs/content
+        if (pt.y > b.y + pillH + 14 && !isExpanded) {
+          hoverDropHoldUntil = 0;
+        }
+
+        if (insideShell || (touchTopBezel && !currentShapeRect.hidden)) {
+          setMouseIgnore(false);
+        } else if (!isExpanded && now >= revealHoldUntil) {
+          setMouseIgnore(true);
+        }
+
+        // Stage 1: Auto-Hide Top Edge -> Peek slim pill only after brief intentional dwell at y <= 2px
+        if (touchTopBezel && currentShapeRect.hidden) {
           if (isCalm) {
-            if (!calmInsideSinceMs) calmInsideSinceMs = now;
-            if (!expandDispatched && config.expandOnHover !== false && (now - calmInsideSinceMs) >= 380) {
-              expandDispatched = true;
-              sendToRenderer('bridge:top-edge-hover', 'expand');
+            if (!topTouchSinceMs) topTouchSinceMs = now;
+            if (now - topTouchSinceMs >= 110) {
+              wasInsideZone = true;
+              hoverDropHoldUntil = now + 320;
+              calmInsideSinceMs = now;
+              expandDispatched = false;
+              setMouseIgnore(false);
+              if (win.getOpacity() !== 1) win.setOpacity(1);
+              sendToRenderer('bridge:top-edge-hover', 'peek');
             }
           } else {
-            // Moving quickly across the pill toward Chrome tabs -> reset dwell timer
-            calmInsideSinceMs = 0;
+            topTouchSinceMs = 0;
           }
+          nextDelay = 60;
+        } else {
+          topTouchSinceMs = 0;
+          // Stage 2: Cursor inside visible pill -> require 380ms calm dwell before expanding to 524x266
+          if (insideShell || touchTopBezel) {
+            wasInsideZone = true;
+            revealHoldUntil = 0;
+            if (!isExpanded) {
+              if (isCalm) {
+                if (!calmInsideSinceMs) calmInsideSinceMs = now;
+                if (!expandDispatched && config.expandOnHover !== false && (now - calmInsideSinceMs) >= 380) {
+                  expandDispatched = true;
+                  sendToRenderer('bridge:top-edge-hover', 'expand');
+                }
+              } else {
+                // Moving quickly across the pill toward Chrome tabs -> reset dwell timer
+                calmInsideSinceMs = 0;
+              }
+            }
+          } else {
+            calmInsideSinceMs = 0;
+            expandDispatched = false;
+            if ((wasInsideZone || isExpanded) && now >= hoverDropHoldUntil && now >= revealHoldUntil) {
+              wasInsideZone = false;
+              sendToRenderer('bridge:top-edge-hover', 'leave');
+            }
+          }
+
+          const nearTop = pt.y <= b.y + pillH + 80;
+          nextDelay = (isExpanded || wasInsideZone || nearTop) ? 60 : 220;
         }
-      } else {
-        calmInsideSinceMs = 0;
-        expandDispatched = false;
-        if ((wasInsideZone || isExpanded) && now >= hoverDropHoldUntil && now >= revealHoldUntil) {
-          wasInsideZone = false;
-          sendToRenderer('bridge:top-edge-hover', 'leave');
-        }
-      }
-    } catch {}
-  }, 60);
+      } catch {}
+    }
+    cursorPollTimer = setTimeout(scheduleCursorPoll, nextDelay);
+  }
+  cursorPollTimer = setTimeout(scheduleCursorPoll, 60);
 
   // Periodic ensure always-on-top over Windows shell/taskbar
   setInterval(() => {
@@ -909,7 +919,7 @@ function compareVersions(a, b) {
 }
 
 function isTrustedReleaseUrl(urlStr) {
-  return /^https:\/\/(github\.com\/Asikraam\/DynotchFlow\/releases\/|objects\.githubusercontent\.com\/|release-assets\.githubusercontent\.com\/)/i.test(String(urlStr || ''));
+  return /^https:\/\/(github\.com\/NDVERS\/DynotchFlow\/releases\/|objects\.githubusercontent\.com\/|release-assets\.githubusercontent\.com\/)/i.test(String(urlStr || ''));
 }
 
 function emitUpdateState(patch) {
@@ -1022,21 +1032,16 @@ async function checkForUpdates(manual = false) {
     const downloadUrl = setupAsset ? String(setupAsset.browser_download_url || '') : '';
     const rawDigest = setupAsset && setupAsset.digest ? String(setupAsset.digest) : '';
     const expectedSha256 = rawDigest.toLowerCase().startsWith('sha256:') ? rawDigest.slice(7).trim() : '';
-    const releaseUrl = String(rel.html_url || 'https://github.com/Asikraam/DynotchFlow/releases/latest');
+    const releaseUrl = String(rel.html_url || 'https://github.com/NDVERS/DynotchFlow/releases/latest');
 
     if (latestTag && compareVersions(latestTag, APP_VERSION) > 0) {
       emitUpdateState({ status: 'available', latestVersion: latestTag, downloadUrl, expectedSha256, releaseUrl, progress: 0, error: '' });
-      // Mandatory silent self-update for packaged Windows installs whenever a newer release is published
-      if (process.platform === 'win32' && !process.defaultApp && downloadUrl && isTrustedReleaseUrl(downloadUrl) && failedUpdateTag !== latestTag) {
-        downloadAndInstallUpdate(true);
-      } else if (manual) {
-        sendToRenderer('bridge:toast', {
-          title: `Update v${latestTag} Ready`,
-          body: 'Click Install in Settings or Tray',
-          accent: '#10b981',
-          duration: 4500
-        });
-      }
+      sendToRenderer('bridge:toast', {
+        title: `Update v${latestTag} Ready`,
+        body: 'Click Install in Settings or Tray',
+        accent: '#10b981',
+        duration: 4500
+      });
     } else {
       emitUpdateState({ status: 'latest', latestVersion: latestTag || APP_VERSION, downloadUrl: '', expectedSha256: '', releaseUrl, progress: 0, error: '' });
       if (manual) {
@@ -1071,7 +1076,7 @@ async function downloadAndInstallUpdate(silentAuto = false) {
     if (res.status !== 'available') return { ok: false, status: res.status };
   }
   if (!isTrustedReleaseUrl(updateState.downloadUrl)) {
-    if (!silentAuto) shell.openExternal(updateState.releaseUrl || 'https://github.com/Asikraam/DynotchFlow/releases/latest');
+    if (!silentAuto) shell.openExternal(updateState.releaseUrl || 'https://github.com/NDVERS/DynotchFlow/releases/latest');
     return { ok: false, openedBrowser: !silentAuto };
   }
   isDownloadingUpdate = true;
@@ -1097,7 +1102,7 @@ async function downloadAndInstallUpdate(silentAuto = false) {
         accent: '#f59e0b',
         duration: 3200
       });
-      shell.openExternal(updateState.releaseUrl || 'https://github.com/Asikraam/DynotchFlow/releases/latest');
+      shell.openExternal(updateState.releaseUrl || 'https://github.com/NDVERS/DynotchFlow/releases/latest');
     }
     return { ok: false, error: updateState.error };
   }
@@ -1269,19 +1274,27 @@ function setupIpc() {
     return await downloadAndInstallUpdate();
   });
 
+  const ALLOWED_CONFIG_KEYS = new Set(Object.keys(DEFAULT_CONFIG));
+
   ipcMain.handle('notch:save-config', async (_e, partial) => {
+    const safePartial = {};
+    if (partial && typeof partial === 'object') {
+      for (const [k, v] of Object.entries(partial)) {
+        if (ALLOWED_CONFIG_KEYS.has(k)) safePartial[k] = v;
+      }
+    }
     const prevOffset = config.offsetX;
     const prevAutostart = config.autostart;
-    const cityChanged = partial.city !== undefined && partial.city.trim() && partial.city.trim().toLowerCase() !== (config.city || '').toLowerCase();
+    const cityChanged = safePartial.city !== undefined && String(safePartial.city).trim() && String(safePartial.city).trim().toLowerCase() !== (config.city || '').toLowerCase();
     const needExternalRefresh = cityChanged || (
-      partial.icsUrl !== undefined && partial.icsUrl !== config.icsUrl
+      safePartial.icsUrl !== undefined && safePartial.icsUrl !== config.icsUrl
     ) || (
-      partial.customFeeds !== undefined
+      safePartial.customFeeds !== undefined
     );
-    if (partial.icsUrl !== undefined) {
-      partial.icsUrl = String(partial.icsUrl).replace(/webcal:\/\//gi, 'https://').trim();
+    if (safePartial.icsUrl !== undefined) {
+      safePartial.icsUrl = String(safePartial.icsUrl).replace(/webcal:\/\//gi, 'https://').trim();
     }
-    config = { ...config, ...partial };
+    config = { ...config, ...safePartial };
     config.theme = config.theme === 'matte' ? 'matte' : 'normal';
     if (!['full', 'sender', 'minimal'].includes(config.notifDisplayMode)) {
       config.notifDisplayMode = 'full';
@@ -1300,7 +1313,7 @@ function setupIpc() {
     saveJson(CONFIG_PATH, config);
     if (config.offsetX !== prevOffset) positionWindow();
     if (config.autostart !== prevAutostart) applyAutostart(config.autostart);
-    if (partial.showNotifications === true) sendBridgeCommand('notif:ensure');
+    if (safePartial.showNotifications === true) sendBridgeCommand('notif:ensure');
     sendToRenderer('bridge:config', config);
     if (needExternalRefresh) refreshExternalData();
     return config;
@@ -1530,11 +1543,9 @@ app.whenReady().then(() => {
   globalShortcut.register('Alt+H', toggleAutoHideTop);
   screen.on('display-metrics-changed', positionWindow);
 
-  // Auto-trim cold startup/GPU working-set pages so Task Manager stays < 50 MB RAM idle
-  setTimeout(() => { if (!isExpanded) requestMemoryTrim(); }, 3000);
+  // Trim cold startup working-set pages once after launch & gently every 5 minutes when idle
   setTimeout(() => { if (!isExpanded) requestMemoryTrim(); }, 9000);
-  setTimeout(() => { if (!isExpanded) requestMemoryTrim(); }, 18000);
-  setInterval(() => { if (!isExpanded) requestMemoryTrim(); }, 30 * 1000);
+  setInterval(() => { if (!isExpanded) requestMemoryTrim(); }, 5 * 60 * 1000);
 
   // Check for GitHub Releases updates 12s after launch & every 6 hours (zero-bloat HTTPS check)
   setTimeout(() => checkForUpdates(false), 12000);

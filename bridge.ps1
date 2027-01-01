@@ -277,15 +277,17 @@ $asStreamMethod = ([System.IO.WindowsRuntimeStreamExtensions].GetMethods() | Whe
     $_.Name -eq 'AsStreamForRead' -and $_.GetParameters().Count -eq 1
 })[0]
 
-function AwaitOp($op, $resultType) {
+function AwaitOp($op, $resultType, $timeoutMs = 1500) {
     $m = $asTaskGeneric.MakeGenericMethod($resultType)
     $t = $m.Invoke($null, @($op))
-    $t.Wait()
-    return $t.Result
+    if ($t.Wait($timeoutMs)) { return $t.Result }
+    return $null
 }
 
-function AwaitBool($op) {
-    return (AwaitOp $op ([bool]))
+function AwaitBool($op, $timeoutMs = 800) {
+    $res = AwaitOp $op ([bool]) $timeoutMs
+    if ($null -eq $res) { return $false }
+    return [bool]$res
 }
 
 $mgr = AwaitOp ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
