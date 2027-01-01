@@ -69,7 +69,7 @@ button, input {
   position: relative;
   pointer-events: auto;
   background: var(--bg);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.04);
   border-top: none;
   border-radius: 0 0 calc(var(--pill-h) / 2) calc(var(--pill-h) / 2);
   box-shadow: none;
@@ -83,6 +83,10 @@ button, input {
     opacity 0.25s ease,
     transform 0.32s var(--spring);
   overflow: visible;
+}
+
+#notch-shell:not(.state-expanded) {
+  border-color: transparent;
 }
 
 #notch-shell.is-hidden-fs,

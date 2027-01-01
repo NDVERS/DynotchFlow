@@ -435,21 +435,17 @@ function setMouseIgnore(ignore) {
 }
 
 function applyNotchShape(rect) {
-  if (!win || win.isDestroyed() || typeof win.setShape !== 'function') return;
+  if (!win || win.isDestroyed()) return;
   try {
     if (!rect || rect.hidden) {
       currentShapeRect = { x: 0, y: 0, width: 0, height: 0, hidden: true };
-      win.setShape([]);
       if (win.getOpacity() !== 0) win.setOpacity(0);
       setMouseIgnore(true);
       return;
     }
     const safeWidth = Math.max(160, Math.round(rect.width || 224));
     const safeHeight = Math.max(8, Math.round(rect.height || 34));
-    const safeRect = { ...rect, width: safeWidth, height: safeHeight, hidden: false };
-    currentShapeRect = safeRect;
-    const rects = buildNotchShapeRects(safeRect.x, safeRect.y, safeRect.width, safeRect.height, safeRect.radius, safeRect.wing);
-    if (rects.length > 0) win.setShape(rects);
+    currentShapeRect = { ...rect, width: safeWidth, height: safeHeight, hidden: false };
     if (!isHiddenManual && win.getOpacity() !== 1) win.setOpacity(1);
   } catch {}
 }
