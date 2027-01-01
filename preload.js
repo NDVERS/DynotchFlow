@@ -32,6 +32,11 @@ contextBridge.exposeInMainWorld('notchApi', {
   readClipboard: () => ipcRenderer.invoke('notch:read-clipboard'),
   addLocalEvent: (ev) => ipcRenderer.invoke('notch:event-add', ev),
   removeLocalEvent: (id) => ipcRenderer.invoke('notch:event-remove', id),
+  addAlarm: (alarm) => ipcRenderer.invoke('notch:alarm-add', alarm),
+  toggleAlarm: (id) => ipcRenderer.invoke('notch:alarm-toggle', id),
+  removeAlarm: (id) => ipcRenderer.invoke('notch:alarm-remove', id),
+  dismissAlarm: (id) => ipcRenderer.invoke('notch:alarm-dismiss', id),
+  snoozeAlarm: (id, minutes) => ipcRenderer.invoke('notch:alarm-snooze', { id, minutes }),
   connectGoogleCalendar: () => ipcRenderer.invoke('notch:connect-gcal'),
   openExternalUrl: (url) => ipcRenderer.send('notch:open-external', url),
   openWinNotifSettings: () => ipcRenderer.send('notch:open-win-notif'),
@@ -54,6 +59,7 @@ contextBridge.exposeInMainWorld('notchApi', {
   onConfigUpdate: (cb) => bindChannel('bridge:config', cb),
   onShelfUpdate: (cb) => bindChannel('bridge:shelf', cb),
   onTopEdgeHover: (cb) => bindChannel('bridge:top-edge-hover', cb),
+  onAlarmTrigger: (cb) => bindChannel('bridge:alarm-trigger', cb),
   onVisibilityToggle: (cb) => {
     ipcRenderer.removeAllListeners('bridge:toggle-visibility');
     ipcRenderer.on('bridge:toggle-visibility', (_e, data) => cb(data));

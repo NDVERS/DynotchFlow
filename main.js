@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, screen, Tray, Menu, globalShortcut, clipboard, shell, nativeImage, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, globalShortcut, clipboard, shell, nativeImage, Notification, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -146,6 +146,7 @@ const DEFAULT_CONFIG = {
       enabled: false
     }
   ],
+  alarms: [],
   autostart: false
 };
 
@@ -230,6 +231,7 @@ function loadState() {
     config.calendars = services.DEFAULT_CALENDARS;
   }
   if (!Array.isArray(config.localEvents)) config.localEvents = [];
+  if (!Array.isArray(config.alarms)) config.alarms = [];
   shelf = loadJson(SHELF_PATH, []);
   if (!Array.isArray(shelf)) shelf = [];
   const cachedExt = loadJson(EXT_CACHE_PATH, null);
@@ -439,6 +441,91 @@ let lastPrayerDateKey = '';
 function getTodayDateKey() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+const firedAlarmKeys = new Set();
+const snoozedAlarms = new Map();
+let activeAlarm = null;
+let isAlarmRinging = false;
+
+function triggerAlarm(alarm) {
+  if (!alarm) return;
+  activeAlarm = {
+    id: String(alarm.id || ''),
+    time: String(alarm.time || '00:00'),
+    label: String(alarm.label || 'Alarm').trim() || 'Alarm',
+    snoozeMin: Math.max(1, Math.min(60, Number(alarm.snoozeMin || 5)))
+  };
+  isAlarmRinging = true;
+  if (win && !win.isDestroyed()) {
+    isHiddenManual = false;
+    isExpanded = true;
+    revealHoldUntil = Date.now() + 24 * 60 * 60 * 1000;
+    win.setOpacity(1);
+    win.showInactive();
+    win.setAlwaysOnTop(true, 'screen-saver');
+    setMouseIgnore(false);
+    applyNotchShape({
+      x: Math.round((WIN_W - 524) / 2),
+      y: 0,
+      width: 524,
+      height: 266,
+      radius: 24,
+      wing: 12
+    });
+    sendBridgeCommand('win:expanded:1');
+  }
+  sendToRenderer('bridge:alarm-trigger', activeAlarm);
+  try {
+    if (Notification.isSupported()) {
+      const notif = new Notification({
+        title: 'DynotchFlow Alarm',
+        body: `${activeAlarm.time} — ${activeAlarm.label}`,
+        silent: true
+      });
+      notif.show();
+    }
+  } catch {}
+}
+
+function checkAlarms() {
+  const nowMs = Date.now();
+  const now = new Date(nowMs);
+  const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const day = now.getDay();
+  const todayKey = getTodayDateKey();
+
+  for (const [id, entry] of snoozedAlarms.entries()) {
+    if (nowMs >= entry.triggerMs) {
+      snoozedAlarms.delete(id);
+      if (nowMs - entry.triggerMs < 90000) {
+        triggerAlarm(entry.alarm);
+      }
+    }
+  }
+
+  let changed = false;
+  for (const a of (config.alarms || [])) {
+    if (!a || !a.enabled || a.time !== hhmm) continue;
+    const days = Array.isArray(a.days) ? a.days : [];
+    if (days.length > 0 && !days.includes(day)) continue;
+    const fireKey = `${a.id}_${todayKey}_${hhmm}`;
+    if (firedAlarmKeys.has(fireKey)) continue;
+    firedAlarmKeys.add(fireKey);
+    if (firedAlarmKeys.size > 200) {
+      const first = firedAlarmKeys.values().next().value;
+      if (first) firedAlarmKeys.delete(first);
+    }
+    if (days.length === 0) {
+      a.enabled = false;
+      changed = true;
+    }
+    triggerAlarm(a);
+  }
+  if (changed) {
+    saveJson(CONFIG_PATH, config);
+    sendToRenderer('bridge:config', config);
+  }
 }
 
 const TZ_CITY_ALIAS = {
@@ -841,7 +928,7 @@ function createWindow() {
           hoverDropHoldUntil = 0;
         }
 
-        if (insideShell || (touchTopBezel && !currentShapeRect.hidden)) {
+        if (insideShell || (touchTopBezel && !currentShapeRect.hidden) || isAlarmRinging) {
           setMouseIgnore(false);
         } else if (!isExpanded && now >= revealHoldUntil) {
           setMouseIgnore(true);
@@ -885,7 +972,7 @@ function createWindow() {
           } else {
             calmInsideSinceMs = 0;
             expandDispatched = false;
-            if ((wasInsideZone || isExpanded) && now >= hoverDropHoldUntil && now >= revealHoldUntil) {
+            if (!isAlarmRinging && (wasInsideZone || isExpanded) && now >= hoverDropHoldUntil && now >= revealHoldUntil) {
               wasInsideZone = false;
               sendToRenderer('bridge:top-edge-hover', 'leave');
             }
@@ -1506,6 +1593,75 @@ function setupIpc() {
     return externalState.calendar;
   });
 
+  ipcMain.handle('notch:alarm-add', async (_e, alarm) => {
+    const timeStr = String(alarm?.time || '').trim();
+    if (!/^\d{2}:\d{2}$/.test(timeStr)) return config.alarms || [];
+    const days = Array.isArray(alarm?.days)
+      ? alarm.days.map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6)
+      : [];
+    const entry = {
+      id: `alm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      time: timeStr,
+      label: String(alarm?.label || 'Alarm').trim().slice(0, 60) || 'Alarm',
+      days: Array.from(new Set(days)).sort((a, b) => a - b),
+      enabled: alarm?.enabled !== false,
+      snoozeMin: Math.max(1, Math.min(60, Number(alarm?.snoozeMin || 5)))
+    };
+    config.alarms = [...(config.alarms || []), entry].sort((a, b) => a.time.localeCompare(b.time));
+    saveJson(CONFIG_PATH, config);
+    sendToRenderer('bridge:config', config);
+    return config.alarms;
+  });
+
+  ipcMain.handle('notch:alarm-toggle', async (_e, id) => {
+    const targetId = String(id || '');
+    config.alarms = (config.alarms || []).map(a => a.id === targetId ? { ...a, enabled: !a.enabled } : a);
+    if (!config.alarms.some(a => a.id === targetId && a.enabled)) {
+      snoozedAlarms.delete(targetId);
+    }
+    saveJson(CONFIG_PATH, config);
+    sendToRenderer('bridge:config', config);
+    return config.alarms;
+  });
+
+  ipcMain.handle('notch:alarm-remove', async (_e, id) => {
+    const targetId = String(id || '');
+    snoozedAlarms.delete(targetId);
+    if (activeAlarm && activeAlarm.id === targetId) {
+      activeAlarm = null;
+      isAlarmRinging = false;
+      revealHoldUntil = 0;
+    }
+    config.alarms = (config.alarms || []).filter(a => a.id !== targetId);
+    saveJson(CONFIG_PATH, config);
+    sendToRenderer('bridge:config', config);
+    return config.alarms;
+  });
+
+  ipcMain.handle('notch:alarm-dismiss', async (_e, id) => {
+    const targetId = String(id || (activeAlarm && activeAlarm.id) || '');
+    if (targetId) snoozedAlarms.delete(targetId);
+    activeAlarm = null;
+    isAlarmRinging = false;
+    revealHoldUntil = 0;
+    sendToRenderer('bridge:alarm-trigger', null);
+    return true;
+  });
+
+  ipcMain.handle('notch:alarm-snooze', async (_e, payload) => {
+    const id = String((typeof payload === 'object' ? payload?.id : payload) || (activeAlarm && activeAlarm.id) || '');
+    const mins = Math.max(1, Math.min(60, Number((typeof payload === 'object' ? payload?.minutes : 0) || (activeAlarm && activeAlarm.snoozeMin) || 5)));
+    const baseAlarm = (config.alarms || []).find(a => a.id === id) || activeAlarm;
+    if (id && baseAlarm) {
+      snoozedAlarms.set(id, { triggerMs: Date.now() + mins * 60000, alarm: { ...baseAlarm, snoozeMin: mins } });
+    }
+    activeAlarm = null;
+    isAlarmRinging = false;
+    revealHoldUntil = 0;
+    sendToRenderer('bridge:alarm-trigger', null);
+    return true;
+  });
+
   ipcMain.handle('notch:test-webhook', async () => {
     sendToRenderer('bridge:toast', {
       title: 'Webhook Push OK',
@@ -1560,6 +1716,12 @@ app.whenReady().then(() => {
       refreshExternalData();
     }
   }, 60 * 1000);
+
+  // Alarm scheduler (10s interval + immediate check on system resume from sleep)
+  setInterval(checkAlarms, 10 * 1000);
+  powerMonitor.on('resume', () => {
+    setTimeout(checkAlarms, 1500);
+  });
 });
 
 app.on('will-quit', () => {

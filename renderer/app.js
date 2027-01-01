@@ -1,6 +1,7 @@
 const ICONS = {
   music: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`,
   calendar: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>`,
+  alarm: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M5 3 2 6M22 6l-3-3"/></svg>`,
   shelf: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
   settings: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
   pin: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="17" x2="12" y2="22"/><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"/></svg>`,
@@ -613,10 +614,10 @@ function syncNotchClass() {
   if (topEdgeSensor) {
     topEdgeSensor.classList.toggle('active-sensor', Boolean(config.autoHideTopEdge));
   }
-  const hideFs = Boolean(config.autoHideFullscreen && mediaState.fullscreen && !isExpanded);
+  const hideFs = Boolean(config.autoHideFullscreen && mediaState.fullscreen && !isExpanded && !activeRingingAlarm);
   shell.classList.toggle('is-hidden-fs', hideFs);
 
-  const hideTop = Boolean(config.autoHideTopEdge && !isExpanded && !isPinned && !isHoveringTopZone && !isSchedAlertActive && !isHudActive);
+  const hideTop = Boolean(config.autoHideTopEdge && !isExpanded && !isPinned && !isHoveringTopZone && !isSchedAlertActive && !isHudActive && !activeRingingAlarm);
   shell.classList.toggle('is-hidden-top', hideTop);
 
   let targetState = 'state-idle';
@@ -672,7 +673,7 @@ function expandNotch(focusTab) {
 }
 
 function collapseNotch() {
-  if (isPinned) return;
+  if (isPinned || activeRingingAlarm) return;
   const activeEl = document.activeElement;
   if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT')) return;
   isHoveringTopZone = false;
@@ -1622,6 +1623,105 @@ function renderShelfUi() {
   });
 }
 
+const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+let activeRingingAlarm = null;
+let alarmAudioCtx = null;
+let alarmChimeTimer = null;
+
+function playAlarmChimeOnce() {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    if (!alarmAudioCtx || alarmAudioCtx.state === 'closed') {
+      alarmAudioCtx = new Ctx();
+    }
+    if (alarmAudioCtx.state === 'suspended') {
+      alarmAudioCtx.resume().catch(() => {});
+    }
+    const now = alarmAudioCtx.currentTime;
+    const notes = [523.25, 659.25, 783.99];
+    notes.forEach((freq, idx) => {
+      const osc = alarmAudioCtx.createOscillator();
+      const gain = alarmAudioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.14 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.14 + 0.34);
+      osc.connect(gain);
+      gain.connect(alarmAudioCtx.destination);
+      osc.start(now + idx * 0.14);
+      osc.stop(now + idx * 0.14 + 0.36);
+    });
+  } catch {}
+}
+
+function startAlarmChime() {
+  stopAlarmChime();
+  playAlarmChimeOnce();
+  alarmChimeTimer = setInterval(playAlarmChimeOnce, 1600);
+}
+
+function stopAlarmChime() {
+  if (alarmChimeTimer) {
+    clearInterval(alarmChimeTimer);
+    alarmChimeTimer = null;
+  }
+  if (alarmAudioCtx && alarmAudioCtx.state !== 'closed') {
+    try { alarmAudioCtx.close(); } catch {}
+    alarmAudioCtx = null;
+  }
+}
+
+function renderAlarmRingBanner() {
+  const banner = document.getElementById('alarm-ring-banner');
+  if (!banner) return;
+  if (!activeRingingAlarm) {
+    banner.classList.add('hidden');
+    return;
+  }
+  document.getElementById('alarm-ring-time').textContent = activeRingingAlarm.time || '00:00';
+  document.getElementById('alarm-ring-label').textContent = activeRingingAlarm.label || 'Alarm';
+  const snoozeBtn = document.getElementById('btn-alarm-snooze');
+  if (snoozeBtn) snoozeBtn.textContent = `Snooze ${activeRingingAlarm.snoozeMin || 5}m`;
+  banner.classList.remove('hidden');
+}
+
+function renderAlarmsUi() {
+  const listEl = document.getElementById('alarm-list');
+  if (!listEl) return;
+  const alarms = Array.isArray(config.alarms) ? config.alarms : [];
+  listEl.innerHTML = '';
+  if (alarms.length === 0) {
+    listEl.innerHTML = '<div class="card-sub" style="opacity:.65;padding:2px 0;">No alarms set.</div>';
+    return;
+  }
+  alarms.forEach((a) => {
+    const daysTxt = Array.isArray(a.days) && a.days.length > 0
+      ? a.days.map(d => DAY_SHORT[d] || '').filter(Boolean).join(', ')
+      : 'Once';
+    const row = document.createElement('div');
+    row.className = 'alarm-item';
+    row.innerHTML = `
+      <div class="alarm-item-left">
+        <span class="alarm-item-time">${escapeHtml(a.time)}</span>
+        <span class="alarm-item-meta">${escapeHtml(a.label || 'Alarm')} · ${escapeHtml(daysTxt)}</span>
+      </div>
+      <div class="alarm-item-right">
+        <input type="checkbox" class="ios-switch" ${a.enabled ? 'checked' : ''} data-alarm-toggle="${escapeHtml(a.id)}" />
+        <button class="cal-del-btn" data-alarm-del="${escapeHtml(a.id)}" title="Delete">×</button>
+      </div>
+    `;
+    listEl.appendChild(row);
+  });
+  listEl.querySelectorAll('[data-alarm-toggle]').forEach(chk => {
+    chk.addEventListener('change', () => window.notchApi.toggleAlarm(chk.dataset.alarmToggle));
+  });
+  listEl.querySelectorAll('[data-alarm-del]').forEach(btn => {
+    btn.addEventListener('click', () => window.notchApi.removeAlarm(btn.dataset.alarmDel));
+  });
+}
+
 function renderSettingsUi() {
   const ox = Number(config.offsetX || 0);
   const pillH = Number(config.pillHeight || 34);
@@ -1670,6 +1770,7 @@ function renderSettingsUi() {
 
   document.getElementById('set-city').value = config.city || 'Jakarta';
   document.getElementById('set-ics').value = config.icsUrl || '';
+  renderAlarmsUi();
   updateClockAndAlert();
   syncNotchClass();
   if (mediaState.active) renderWavyFrame();
@@ -1792,6 +1893,45 @@ document.getElementById('btn-test-sched-notif')?.addEventListener('click', (e) =
 // Quick calendar add with Category & Duration
 document.getElementById('btn-toggle-ev-form').addEventListener('click', () => {
   document.getElementById('ev-form').classList.toggle('hidden');
+});
+
+// Alarm controls
+
+document.querySelectorAll('#alarm-days-in .alarm-day-btn').forEach(btn => {
+  btn.addEventListener('click', () => btn.classList.toggle('active'));
+});
+
+document.getElementById('alarm-save-btn')?.addEventListener('click', async () => {
+  const time = document.getElementById('alarm-time-in')?.value || '';
+  const label = (document.getElementById('alarm-label-in')?.value || '').trim() || 'Alarm';
+  const snoozeMin = Number(document.getElementById('alarm-snooze-in')?.value || 5);
+  const days = Array.from(document.querySelectorAll('#alarm-days-in .alarm-day-btn.active'))
+    .map(b => Number(b.dataset.day))
+    .filter(n => !Number.isNaN(n));
+  if (!/^\d{2}:\d{2}$/.test(time)) return;
+  await window.notchApi.addAlarm({ time, label, days, snoozeMin, enabled: true });
+  const lblIn = document.getElementById('alarm-label-in');
+  if (lblIn) lblIn.value = '';
+  document.querySelectorAll('#alarm-days-in .alarm-day-btn.active').forEach(b => b.classList.remove('active'));
+});
+
+document.getElementById('btn-alarm-dismiss')?.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  const id = activeRingingAlarm?.id || '';
+  activeRingingAlarm = null;
+  stopAlarmChime();
+  renderAlarmRingBanner();
+  await window.notchApi.dismissAlarm(id);
+});
+
+document.getElementById('btn-alarm-snooze')?.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  const id = activeRingingAlarm?.id || '';
+  const mins = activeRingingAlarm?.snoozeMin || 5;
+  activeRingingAlarm = null;
+  stopAlarmChime();
+  renderAlarmRingBanner();
+  await window.notchApi.snoozeAlarm(id, mins);
 });
 document.getElementById('ev-save-btn').addEventListener('click', async () => {
   const title = document.getElementById('ev-title-in').value.trim();
@@ -2128,6 +2268,20 @@ window.notchApi.onUpdateStatus?.((st) => {
 window.notchApi.onConfigUpdate((d) => {
   config = d || config;
   renderSettingsUi();
+});
+
+window.notchApi.onAlarmTrigger?.((alarm) => {
+  if (!alarm) {
+    activeRingingAlarm = null;
+    stopAlarmChime();
+    renderAlarmRingBanner();
+    return;
+  }
+  activeRingingAlarm = alarm;
+  renderAlarmRingBanner();
+  startAlarmChime();
+  window.notchApi.setMouseInteractive(true);
+  expandNotch('alarm');
 });
 
 window.notchApi.onShelfUpdate((d) => {

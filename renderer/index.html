@@ -94,6 +94,9 @@
             <button class="tab-btn" data-tab="calendar" title="Google Calendar & Local Events">
               <span class="tab-ico" data-ico="calendar"></span><span>Calendar</span>
             </button>
+            <button class="tab-btn" data-tab="alarm" title="Alarms & Snooze">
+              <span class="tab-ico" data-ico="alarm"></span><span>Alarm</span>
+            </button>
             <button class="tab-btn" data-tab="weather" title="Weather & Prayer Times">
               <span class="tab-ico" data-ico="sun"></span><span>Weather</span>
             </button>
@@ -116,6 +119,19 @@
             <button class="tab-btn icon-only-tab" data-tab="settings" title="Settings">
               <span class="tab-ico" data-ico="settings"></span>
             </button>
+          </div>
+        </div>
+
+        <!-- ACTIVE ALARM RINGING BANNER -->
+        <div id="alarm-ring-banner" class="alarm-ring-banner hidden">
+          <div class="alarm-ring-info">
+            <span class="alarm-ring-dot"></span>
+            <span id="alarm-ring-time" class="alarm-ring-time">07:00</span>
+            <span id="alarm-ring-label" class="alarm-ring-label">Alarm</span>
+          </div>
+          <div class="alarm-ring-actions">
+            <button id="btn-alarm-snooze" class="mini-btn subtle">Snooze</button>
+            <button id="btn-alarm-dismiss" class="mini-btn danger">Stop</button>
           </div>
         </div>
 
@@ -196,7 +212,35 @@
           </div>
         </div>
 
-        <!-- TAB 3: DEDICATED WEATHER & PRAYER TIMES -->
+        <!-- TAB 3: DEDICATED ALARM -->
+        <div class="tab-pane" data-pane="alarm">
+          <div class="alarm-full-pane">
+            <div class="alarm-form-card">
+              <div class="ev-row">
+                <input id="alarm-time-in" type="time" value="07:00" style="max-width:88px;" />
+                <input id="alarm-label-in" type="text" placeholder="Alarm label..." />
+                <select id="alarm-snooze-in" class="mini-select" title="Snooze duration">
+                  <option value="5" selected>5m</option>
+                  <option value="10">10m</option>
+                  <option value="15">15m</option>
+                </select>
+                <button id="alarm-save-btn" class="mini-btn accent">+ Alarm</button>
+              </div>
+              <div class="alarm-days-row" id="alarm-days-in">
+                <button type="button" class="alarm-day-btn" data-day="1">M</button>
+                <button type="button" class="alarm-day-btn" data-day="2">T</button>
+                <button type="button" class="alarm-day-btn" data-day="3">W</button>
+                <button type="button" class="alarm-day-btn" data-day="4">T</button>
+                <button type="button" class="alarm-day-btn" data-day="5">F</button>
+                <button type="button" class="alarm-day-btn" data-day="6">S</button>
+                <button type="button" class="alarm-day-btn" data-day="0">S</button>
+              </div>
+            </div>
+            <div id="alarm-list" class="alarm-list full-alarm-list"></div>
+          </div>
+        </div>
+
+        <!-- TAB 4: DEDICATED WEATHER & PRAYER TIMES -->
         <div class="tab-pane" data-pane="weather">
           <div class="weather-full-pane" id="weather-full-pane">
             <!-- Apple Weather Dynamic Atmospheric Sky Effect -->
